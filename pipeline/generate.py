@@ -98,6 +98,20 @@ def too_short(order: dict, dialog: dict) -> bool:
     return len(dialog.get("messages") or []) < order["n_messages"] - 15
 
 
+REPLY_REACTIONS = {"동의", "반대", "확인"}
+
+
+def stats(dialog: dict) -> dict:
+    """대화별 반응 개수 (검수할 때 한눈에 보기용)."""
+    msgs = dialog.get("messages") or []
+    replies = [m for m in msgs if m.get("reaction") in REPLY_REACTIONS]
+    return {
+        **{r: sum(1 for m in replies if m["reaction"] == r) for r in ("동의", "반대", "확인")},
+        "답장": sum(1 for m in msgs if m.get("user_reply_to")),
+        "대상 없음": sum(1 for m in replies if m.get("reply_to") is None),
+    }
+
+
 def check(order: dict, dialog: dict) -> list[str]:
     """형식 검사. 문제 목록 (비면 통과)."""
     problems = []
@@ -109,14 +123,19 @@ def check(order: dict, dialog: dict) -> list[str]:
         problems.append("메시지 ID 중복")
     members = {m["id"] for m in order["members"]}
     reactions = {"내용 있음", "동의", "반대", "확인", "잡담"}
+    seen: set = set()  # 지금 메시지보다 앞에 있는 메시지 ID
     for m in msgs:
         if m.get("speaker") not in members:
             problems.append(f"{m.get('id')}: 팀원 아닌 speaker {m.get('speaker')}")
         if m.get("reaction") not in reactions:
             problems.append(f"{m.get('id')}: reaction 값 {m.get('reaction')}")
         for k in ("reply_to", "user_reply_to"):
-            if m.get(k) is not None and m.get(k) not in ids:
-                problems.append(f"{m.get('id')}: {k}가 없는 메시지 {m.get(k)}")
+            if m.get(k) is not None and m.get(k) not in seen:
+                where = "뒤에 있는" if m.get(k) in ids else "없는"
+                problems.append(f"{m.get('id')}: {k}가 {where} 메시지 {m.get(k)}")
+        if m.get("reaction") in REPLY_REACTIONS and m.get("user_reply_to") and m.get("reply_to") != m["user_reply_to"]:
+            problems.append(f"{m.get('id')}: 답장({m['user_reply_to']})인데 reply_to가 {m.get('reply_to')}")
+        seen.add(m.get("id"))
     if too_short(order, dialog) or len(msgs) > order["n_messages"] + 15:
         problems.append(f"메시지 수 {len(msgs)} (주문 {order['n_messages']})")
     return problems

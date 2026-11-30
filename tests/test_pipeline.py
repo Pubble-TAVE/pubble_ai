@@ -114,3 +114,14 @@ async def test_label_flow_ends_with_conclusion():
     user = claude.users[-1][1]
     assert "[task] conclusion" in user and "[msg_2]" in user  # 할 일 근거 메시지가 들어감
     assert "raw" in labels["conclusion"]
+
+
+def test_check_reply_must_point_backward_and_match():
+    msgs = [{"id": "msg_1", "speaker": "u1", "reaction": "내용 있음", "reply_to": "msg_2", "user_reply_to": None},
+            {"id": "msg_2", "speaker": "u2", "reaction": "동의", "reply_to": "msg_1", "user_reply_to": "msg_1"},
+            {"id": "msg_3", "speaker": "u2", "reaction": "동의", "reply_to": None, "user_reply_to": "msg_1"}]
+    problems = generate.check(ORDER, {"messages": msgs})
+    assert any("msg_1: reply_to가 뒤에 있는 메시지 msg_2" in p for p in problems)
+    assert any("msg_3: 답장(msg_1)인데 reply_to가 None" in p for p in problems)
+    assert not any(p.startswith("msg_2") for p in problems)
+    assert generate.stats({"messages": msgs}) == {"동의": 2, "반대": 0, "확인": 0, "답장": 2, "대상 없음": 1}
