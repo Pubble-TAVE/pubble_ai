@@ -173,7 +173,7 @@ def compute_board_at(cut: int, all_points: list[dict], clusters: dict, dialog: d
         board_rules.Point(
             id=p["id"], text=p["text"], type=p["type"], stance=p["stance"], speaker=names.get(p["speaker"], p["speaker"]),
             evidence=tuple(p["evidence"]), anonymous=p["anonymous"], reason=p.get("reason"), target=p.get("target"),
-            owner=names.get(p.get("owner"), p.get("owner")), due=p.get("due"),
+            answer_to=p.get("answer_to"), owner=names.get(p.get("owner"), p.get("owner")), due=p.get("due"),
         )
         for p in pts
     ]
@@ -188,8 +188,4 @@ def compute_board_at(cut: int, all_points: list[dict], clusters: dict, dialog: d
                              reply_to=m.get("reply_to"), reply_confidence=1.0, anonymous=bool(m.get("anonymous")))
         for m in msgs if m.get("reaction") in ("동의", "반대", "확인")
     ]
-    board = BoardResponse.from_domain(board_rules.compute_board(points, [c for c in cl if c.points], reactions))
-    # 임시: 현황판 코드가 answer_to로 답 판정을 하기 전까지 (PR #4 리뷰 요청), 답이 달린 질문·요청은 여기서 뺀다
-    answered = {p["answer_to"] for p in pts if p.get("answer_to")}
-    board.need_check = [i for i in board.need_check if i.id not in answered]
-    return board
+    return BoardResponse.from_domain(board_rules.compute_board(points, [c for c in cl if c.points], reactions))
