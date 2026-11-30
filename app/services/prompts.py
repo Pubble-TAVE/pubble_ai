@@ -38,7 +38,7 @@ def fmt_members(members: list[Member]) -> str:
 
 def fmt_board(board: BoardResponse) -> str:
     """현황판을 칸별로. 항목 ID는 근거로 씀."""
-    names = {"common": "공통", "split": "갈림", "new": "새로움", "need_check": "확인 필요", "todos": "할 일"}
+    names = {"common": "일치", "split": "불일치", "new": "신규", "need_check": "확인 필요", "todos": "할 일"}
     out = []
     for key, label in names.items():
         items = getattr(board, key)
