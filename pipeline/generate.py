@@ -22,11 +22,10 @@ LABEL_RULES = """메시지마다 붙일 라벨:
   - 입장이 들어 있으면 짧아도 내용 있음 ("ㅋㅋ 또 기능 추가요?")
   - 실제로 할 일을 시키는 말은 내용 있음 ("누가 자료 좀 찾아봐 주세요")
 - reply_to: 동의, 반대, 확인이면 대상 메시지 ID. 어느 메시지인지 모를 때만 null. 대상 메시지에 포인트가 여러 개여도 그 메시지 ID
-- user_reply_to: 답장 기능을 쓴 메시지만 대상 메시지 ID, 아니면 null. 동의, 반대, 확인이고 user_reply_to가 있으면 reply_to도 같은 값
-- anonymous: Pubble에게만 말하기면 true (채팅에는 안 보임)"""
+- user_reply_to: 답장 기능을 쓴 메시지만 대상 메시지 ID, 아니면 null. 동의, 반대, 확인이고 user_reply_to가 있으면 reply_to도 같은 값"""
 
 OUTPUT = """출력 형식:
-{"messages": [{"id": "msg_1", "speaker": "u1", "anonymous": false, "time": "YYYY-MM-DDTHH:MM", "text": "...",
+{"messages": [{"id": "msg_1", "speaker": "u1", "time": "YYYY-MM-DDTHH:MM", "text": "...",
                "reaction": "내용 있음", "reply_to": null, "user_reply_to": null}],
  "intended_points": [{"speaker": "u1", "point": "의도한 주장 한 줄", "message_ids": ["msg_1"]}],
  "stages": [{"from": "msg_1", "to": "msg_12", "stage": "의견 수집 / 정리 중 / 교착 / 수렴 / 결론 준비 / 이탈 중 하나"}],
@@ -40,7 +39,6 @@ def prompt(order: dict) -> str:
     members = "\n".join(f"- {m['id']} {m['name']}: {m['persona']}" for m in order["members"])
     situations = "\n".join(f"- {s}" for s in order["situations"])
     mix = ", ".join(f"{k} 약 {v}%" for k, v in order["length_mix"].items())
-    anon = "Pubble에게만 말하기(익명) 메시지를 2~4개 넣는다." if order["anonymous"] else "익명 메시지는 넣지 않는다."
     return f"""주문서
 - 안건: {order['agenda']} (형태: {order['form']}, 종류: {order['kind']})
 - 팀원 ({len(order['members'])}명):
@@ -51,7 +49,7 @@ def prompt(order: dict) -> str:
 - 넣을 상황:
 {situations}
 - 답장 기능 사용: 메시지의 약 {order['reply_ratio']}%
-- {anon}
+- 익명 메시지, Pubble을 부르는 메시지("@Pubble")는 넣지 않는다 (MVP에 없는 기능)
 - 결말: {order['ending']}
 
 {LABEL_RULES}
