@@ -54,6 +54,7 @@ async def _one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageL
                     dialog = generate.merge(dialog, generate.parse(more_raw))
                 except json.JSONDecodeError:
                     break
+        dialog = generate.tidy(order, dialog)
         problems = generate.check(order, dialog)
         (out / f"{order['id']}.json").write_text(json.dumps(  # 라벨 전에 대화부터 저장 (라벨이 실패해도 --reuse 가능)
             {"order": order, "dialog": dialog, "problems": problems}, ensure_ascii=False, indent=1), encoding="utf-8")

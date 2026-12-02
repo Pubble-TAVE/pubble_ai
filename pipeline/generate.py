@@ -4,6 +4,7 @@ Gemini가 같이 내는 것 (주문서를 아는 쪽이 붙여야 정확함):
 messages(+ reaction, reply_to, user_reply_to), intended_points, stages, outcome
 """
 import json
+import random
 
 SYSTEM = """너는 한국 대학생, 직장인 팀의 채팅방 대화를 그대로 재현하는 작가다.
 규칙:
@@ -15,7 +16,7 @@ SYSTEM = """너는 한국 대학생, 직장인 팀의 채팅방 대화를 그대
 - 반드시 지정된 JSON 하나만 출력한다."""
 
 LABEL_RULES = """메시지마다 붙일 라벨:
-- reaction: 내용 있음 / 동의 / 반대 / 확인 / 잡담
+- reaction: 내용 있음 / 동의 / 반대 / 확인 / 잡담 (이 5개 중 하나만. 질문, 요청도 내용 있음)
   - 잡담 = 현황판에 올릴 안건 내용이 없는 메시지 (농담, 웃음, 진행 발언 "자유롭게 의견 주세요", 쪼개진 꼬리 줄)
   - "저도요", "ㅇㅋ", "좋아요", "+1" → 동의. "ㄴㄴ", "그건 좀.." → 반대
   - "넵", "알겠습니다" → 앞 메시지가 할 일이나 공지면 확인, 제안이나 의견이면 동의
@@ -48,7 +49,7 @@ def prompt(order: dict) -> str:
 - 기간: {order['days']}일, 시작 {order['opened_at']}, 안건 마감 {order['deadline']}
 - 넣을 상황:
 {situations}
-- 답장 기능 사용: 메시지의 약 {order['reply_ratio']}%
+- 답장 기능 사용: 메시지의 약 {order['reply_ratio']}%만 (나머지는 답장 없이 보냄. 실제 사용자는 답장을 자주 안 씀)
 - 익명 메시지, Pubble을 부르는 메시지("@Pubble")는 넣지 않는다 (MVP에 없는 기능)
 - 결말: {order['ending']}
 
@@ -99,6 +100,30 @@ def too_short(order: dict, dialog: dict) -> bool:
 
 
 REPLY_REACTIONS = {"동의", "반대", "확인"}
+
+
+CONTENT_LIKE = {"질문", "요청", "제안", "의견", "정보", "할 일"}  # Gemini가 가끔 reaction에 넣는 포인트 유형
+
+
+def tidy(order: dict, dialog: dict) -> dict:
+    """생성 결과를 라벨 전에 정리한다 (라벨이 틀리지 않는 범위에서만).
+    - reaction에 질문·요청 같은 포인트 유형을 넣었으면 '내용 있음'으로
+    - 내용 있음, 잡담은 reply_to를 비움 (reply_to는 동의·반대·확인일 때만)
+    - 답장(user_reply_to)이 주문서 비율보다 많으면 넘는 만큼 user_reply_to만 지움.
+      reply_to(정답 대상)는 그대로라 '답장 기능을 안 쓴 메시지'가 될 뿐 라벨은 맞음
+    """
+    msgs = [dict(m) for m in dialog.get("messages") or []]
+    for m in msgs:
+        if m.get("reaction") in CONTENT_LIKE:
+            m["reaction"] = "내용 있음"
+        if m.get("reaction") not in REPLY_REACTIONS:
+            m["reply_to"] = None
+    replied = [i for i, m in enumerate(msgs) if m.get("user_reply_to")]
+    limit = round(len(msgs) * order.get("reply_ratio", 30) / 100)
+    if len(replied) > limit:
+        for i in random.Random(order["id"]).sample(replied, len(replied) - limit):
+            msgs[i]["user_reply_to"] = None
+    return {**dialog, "messages": msgs}
 
 
 def stats(dialog: dict) -> dict:
