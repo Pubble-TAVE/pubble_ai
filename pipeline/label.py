@@ -40,7 +40,7 @@ def to_messages(dialog: dict) -> list[Message]:
     ]
 
 
-def check_points(points, valid_ids: set[str], open_ids: set[str]) -> list[str]:
+def check_points(points, valid_ids: set[str], open_ids: set[str], member_ids: set[str] | None = None) -> list[str]:
     """선생 라벨 형식 검사 (스키마 카드 '거르기 기준')."""
     if not isinstance(points, list):
         return ["points가 목록이 아님"]
@@ -52,6 +52,8 @@ def check_points(points, valid_ids: set[str], open_ids: set[str]) -> list[str]:
             problems.append(f"근거 ID 문제: {p.get('evidence')}")
         if p.get("type") == "할 일" and not p.get("owner"):
             problems.append("할 일인데 owner 없음")
+        elif p.get("owner") and member_ids is not None and p["owner"] not in member_ids:
+            problems.append(f"owner가 팀원 ID 하나가 아님: {p['owner']}")
         if p.get("answer_to") is not None and p["answer_to"] not in open_ids:
             problems.append(f"answer_to가 목록에 없음: {p['answer_to']}")
     return problems
@@ -82,7 +84,7 @@ async def label_dialog(order: dict, dialog: dict, claude, log: UsageLog, recent_
         entry = {"user": user, "raw": raw, "points": [], "problems": []}
         try:
             pts = json.loads(raw)["points"]
-            entry["problems"] = check_points(pts, {r.id for r in [*recent, m]}, set(open_items))
+            entry["problems"] = check_points(pts, {r.id for r in [*recent, m]}, set(open_items), set(names))
         except (json.JSONDecodeError, KeyError, TypeError) as e:
             pts, entry["problems"] = [], [f"JSON 문제: {e}"]
         if not entry["problems"]:

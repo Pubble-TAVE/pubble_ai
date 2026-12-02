@@ -22,7 +22,8 @@ LABEL_RULES = """메시지마다 붙일 라벨:
   - "넵", "알겠습니다" → 앞 메시지가 할 일이나 공지면 확인, 제안이나 의견이면 동의
   - 입장이 들어 있으면 짧아도 내용 있음 ("ㅋㅋ 또 기능 추가요?")
   - 실제로 할 일을 시키는 말은 내용 있음 ("누가 자료 좀 찾아봐 주세요")
-- reply_to: 동의, 반대, 확인이면 대상 메시지 ID. 어느 메시지인지 모를 때만 null. 대상 메시지에 포인트가 여러 개여도 그 메시지 ID
+- reply_to: 동의, 반대, 확인이면 대상 메시지 ID. 답장 기능을 안 썼어도 대상이 짐작되면 그 ID를 쓴다 (대부분 바로 앞이나 몇 개 앞의 메시지).
+  null은 앞 메시지 여러 개 중 어디에 대한 건지 정말 모를 때만 (드물게). 대상 메시지에 포인트가 여러 개여도 그 메시지 ID
 - user_reply_to: 답장 기능을 쓴 메시지만 대상 메시지 ID, 아니면 null. 동의, 반대, 확인이고 user_reply_to가 있으면 reply_to도 같은 값"""
 
 OUTPUT = """출력 형식:
@@ -161,6 +162,10 @@ def check(order: dict, dialog: dict) -> list[str]:
         if m.get("reaction") in REPLY_REACTIONS and m.get("user_reply_to") and m.get("reply_to") != m["user_reply_to"]:
             problems.append(f"{m.get('id')}: 답장({m['user_reply_to']})인데 reply_to가 {m.get('reply_to')}")
         seen.add(m.get("id"))
+    s = stats(dialog)
+    n_reply = s["동의"] + s["반대"] + s["확인"]
+    if n_reply >= 5 and s["대상 없음"] > n_reply * 0.3:
+        problems.append(f"대상 없음이 너무 많음 ({s['대상 없음']}/{n_reply}, reply_to를 비운 반응이 30% 넘음)")
     if too_short(order, dialog) or len(msgs) > order["n_messages"] + 15:
         problems.append(f"메시지 수 {len(msgs)} (주문 {order['n_messages']})")
     return problems
