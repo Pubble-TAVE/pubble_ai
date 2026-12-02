@@ -20,6 +20,9 @@ from pipeline.clients import ClaudeCaller, GeminiCaller, UsageLog
 from pipeline.cost import report
 from pipeline.label import label_dialog
 from pipeline.orders import make_orders
+from dotenv import load_dotenv
+
+load_dotenv()  # 프로젝트 폴더의 .env를 읽음. 이미 set으로 넣은 값이 있으면 그게 우선
 
 
 async def one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageLog, sem: asyncio.Semaphore):

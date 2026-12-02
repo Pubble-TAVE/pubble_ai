@@ -8,6 +8,9 @@ import os
 from dataclasses import dataclass
 
 from app.schemas.common import Source
+from dotenv import load_dotenv
+
+load_dotenv()  # 프로젝트 폴더의 .env를 읽음. 이미 set으로 넣은 값이 있으면 그게 우선
 
 
 @dataclass
