@@ -22,11 +22,10 @@ LABEL_RULES = """메시지마다 붙일 라벨:
   - 입장이 들어 있으면 짧아도 내용 있음 ("ㅋㅋ 또 기능 추가요?")
   - 실제로 할 일을 시키는 말은 내용 있음 ("누가 자료 좀 찾아봐 주세요")
 - reply_to: 동의, 반대, 확인이면 대상 메시지 ID. 어느 메시지인지 모를 때만 null. 대상 메시지에 포인트가 여러 개여도 그 메시지 ID
-- user_reply_to: 답장 기능을 쓴 메시지만 대상 메시지 ID, 아니면 null. 동의, 반대, 확인이고 user_reply_to가 있으면 reply_to도 같은 값
-- anonymous: Pubble에게만 말하기면 true (채팅에는 안 보임)"""
+- user_reply_to: 답장 기능을 쓴 메시지만 대상 메시지 ID, 아니면 null. 동의, 반대, 확인이고 user_reply_to가 있으면 reply_to도 같은 값"""
 
 OUTPUT = """출력 형식:
-{"messages": [{"id": "msg_1", "speaker": "u1", "anonymous": false, "time": "YYYY-MM-DDTHH:MM", "text": "...",
+{"messages": [{"id": "msg_1", "speaker": "u1", "time": "YYYY-MM-DDTHH:MM", "text": "...",
                "reaction": "내용 있음", "reply_to": null, "user_reply_to": null}],
  "intended_points": [{"speaker": "u1", "point": "의도한 주장 한 줄", "message_ids": ["msg_1"]}],
  "stages": [{"from": "msg_1", "to": "msg_12", "stage": "의견 수집 / 정리 중 / 교착 / 수렴 / 결론 준비 / 이탈 중 하나"}],
@@ -40,7 +39,6 @@ def prompt(order: dict) -> str:
     members = "\n".join(f"- {m['id']} {m['name']}: {m['persona']}" for m in order["members"])
     situations = "\n".join(f"- {s}" for s in order["situations"])
     mix = ", ".join(f"{k} 약 {v}%" for k, v in order["length_mix"].items())
-    anon = "Pubble에게만 말하기(익명) 메시지를 2~4개 넣는다." if order["anonymous"] else "익명 메시지는 넣지 않는다."
     return f"""주문서
 - 안건: {order['agenda']} (형태: {order['form']}, 종류: {order['kind']})
 - 팀원 ({len(order['members'])}명):
@@ -51,7 +49,7 @@ def prompt(order: dict) -> str:
 - 넣을 상황:
 {situations}
 - 답장 기능 사용: 메시지의 약 {order['reply_ratio']}%
-- {anon}
+- 익명 메시지, Pubble을 부르는 메시지("@Pubble")는 넣지 않는다 (MVP에 없는 기능)
 - 결말: {order['ending']}
 
 {LABEL_RULES}
@@ -100,6 +98,20 @@ def too_short(order: dict, dialog: dict) -> bool:
     return len(dialog.get("messages") or []) < order["n_messages"] - 15
 
 
+REPLY_REACTIONS = {"동의", "반대", "확인"}
+
+
+def stats(dialog: dict) -> dict:
+    """대화별 반응 개수 (검수할 때 한눈에 보기용)."""
+    msgs = dialog.get("messages") or []
+    replies = [m for m in msgs if m.get("reaction") in REPLY_REACTIONS]
+    return {
+        **{r: sum(1 for m in replies if m["reaction"] == r) for r in ("동의", "반대", "확인")},
+        "답장": sum(1 for m in msgs if m.get("user_reply_to")),
+        "대상 없음": sum(1 for m in replies if m.get("reply_to") is None),
+    }
+
+
 def check(order: dict, dialog: dict) -> list[str]:
     """형식 검사. 문제 목록 (비면 통과)."""
     problems = []
@@ -111,14 +123,19 @@ def check(order: dict, dialog: dict) -> list[str]:
         problems.append("메시지 ID 중복")
     members = {m["id"] for m in order["members"]}
     reactions = {"내용 있음", "동의", "반대", "확인", "잡담"}
+    seen: set = set()  # 지금 메시지보다 앞에 있는 메시지 ID
     for m in msgs:
         if m.get("speaker") not in members:
             problems.append(f"{m.get('id')}: 팀원 아닌 speaker {m.get('speaker')}")
         if m.get("reaction") not in reactions:
             problems.append(f"{m.get('id')}: reaction 값 {m.get('reaction')}")
         for k in ("reply_to", "user_reply_to"):
-            if m.get(k) is not None and m.get(k) not in ids:
-                problems.append(f"{m.get('id')}: {k}가 없는 메시지 {m.get(k)}")
+            if m.get(k) is not None and m.get(k) not in seen:
+                where = "뒤에 있는" if m.get(k) in ids else "없는"
+                problems.append(f"{m.get('id')}: {k}가 {where} 메시지 {m.get(k)}")
+        if m.get("reaction") in REPLY_REACTIONS and m.get("user_reply_to") and m.get("reply_to") != m["user_reply_to"]:
+            problems.append(f"{m.get('id')}: 답장({m['user_reply_to']})인데 reply_to가 {m.get('reply_to')}")
+        seen.add(m.get("id"))
     if too_short(order, dialog) or len(msgs) > order["n_messages"] + 15:
         problems.append(f"메시지 수 {len(msgs)} (주문 {order['n_messages']})")
     return problems

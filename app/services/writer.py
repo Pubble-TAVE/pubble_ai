@@ -278,8 +278,8 @@ def _board_empty(board: BoardResponse) -> bool:
 
 def summary_template(board: BoardResponse) -> list[Evidenced]:
     """칸별 첫 항목으로 최대 3문장. 근거는 현황판 항목 ID."""
-    lines = [("common", "의견이 모인 것"), ("split", "의견이 갈린 것"), ("need_check", "답을 기다리는 것"),
-             ("new", "새로 나온 의견"), ("todos", "맡은 일")]
+    lines = [("common", "일치"), ("split", "불일치"), ("need_check", "확인 필요"),
+             ("new", "신규"), ("todos", "할 일")]
     out = []
     for key, label in lines:
         items = getattr(board, key)
@@ -292,7 +292,7 @@ def summary_template(board: BoardResponse) -> list[Evidenced]:
 
 
 def conclusion_template(board: BoardResponse, members: list[Member]) -> ConclusionDraft:
-    """결정은 비우고, 현황판 할 일 → 할 일, 갈림·확인 필요·새로움 → 미결 사항. 근거는 원문 메시지 ID."""
+    """결정은 비우고, 현황판 할 일 → 할 일, 불일치·확인 필요·신규 → 미결 사항. 근거는 원문 메시지 ID."""
     ids = {m.name: m.id for m in members}
     todos = [TodoItem(task=i.text, owner_id=ids[i.owner], due=_parse_date(i.due), evidence=i.evidence)
              for i in board.todos if i.owner in ids]

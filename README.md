@@ -66,7 +66,7 @@ scripts/make_dialogs.py      대화 N개 생성 + 라벨 + 비용 계산
 | --- | --- | --- |
 | structure | 포인트 ID는 코드가 붙임(`msg_N-순번`). `answer_to`는 `open_items`에 있는 ID만. 맡은 사람이 없는 할 일 → 요청. 마감은 dates.py 규칙 우선. 할 일이 아니면 owner, due 비움 | ok (포인트 없음 포함) / skipped / failed |
 | summary | 근거는 현황판 항목 ID. 검증은 항목 내용(문장, 사람, 반대편, 담당)으로 | ok / template / skipped (현황판 비어 있음) |
-| conclusion | 담당자 없는 할 일 → 미결 사항. 이미 할당된 할 일은 `existing_todo_id`. 마감은 dates.py 규칙 우선. 익명은 '익명'으로 (이름 추측 금지) | ok (합의 없으면 decision null) / template / skipped (현황판 비어 있음) |
+| conclusion | 담당자 없는 할 일 → 미결 사항. 이미 할당된 할 일은 `existing_todo_id`. 마감은 dates.py 규칙 우선. | ok (합의 없으면 decision null) / template / skipped (현황판 비어 있음) |
 
 ## 응답 공통 필드
 
@@ -78,7 +78,7 @@ scripts/make_dialogs.py      대화 N개 생성 + 라벨 + 비용 계산
 
 - user 프롬프트(`prompts.py`)는 선생, 자체 모델이 똑같다 = 학습 데이터의 입력 형식
 - 선생(Claude)에게만 system에 작성 기준과 예시(`teacher_guides.py`)를 더 붙인다 (캐싱)
-  - 공통: 직접 나온 근거만 / 익명 작성자 짐작 금지 / 남의 의견 정리는 포인트로 안 만듦
+  - 공통: 직접 나온 근거만 / 남의 의견 정리는 포인트로 안 만듦
   - task별: v2 '정답 붙이는 규칙', '헷갈릴 때 기준' + 예시 (MVP 범위 대화)
 - 학습 데이터 = (user 프롬프트 → 선생 답안). 기준과 예시는 학습 입력에 안 넣음 → 자체 모델이 짧은 프롬프트만으로 선생처럼 쓰게 증류
 - 구조화 모델 출력에는 `due_text`(마감 원문 표현)가 더 있음. 응답에서는 dates.py로 날짜로 바꾸고 빼냄

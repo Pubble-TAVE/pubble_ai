@@ -37,8 +37,6 @@ SITUATIONS = [
     "한 생각을 여러 줄로 나눠 보내기 (중간에 다른 사람이 끼어들기도 함)",
     "사람이 직접 하는 진행 발언 (\"자유롭게 의견 주세요\")",
     "답장 기능으로 특정 메시지에 답하기 (반대나 질문의 답에 많이)",
-    "Pubble에게만 말하기(익명)로 의견 남기기",
-    "Pubble 부르기 (\"@Pubble\", 의견이 섞인 부르기도)",
     "같은 안을 다르게 부르기 (예: 4B 모델 / 큰 쪽)",
     "안건과 관계없는 이야기로 잠깐 빠짐",
 ]
@@ -69,7 +67,6 @@ def make_order(rng: random.Random, idx: int) -> dict:
         "situations": rng.sample(SITUATIONS, rng.randint(2, 4)),
         "ending": _pick(rng, ENDINGS),
         "reply_ratio": rng.choice([10, 20, 30, 40]),
-        "anonymous": rng.random() < 0.15,
     }
 
 
