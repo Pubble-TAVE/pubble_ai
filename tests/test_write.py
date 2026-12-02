@@ -177,3 +177,13 @@ async def test_fallback_to_claude():
     claude.queue("structure", {"points": [p("12/11 일정이 빠듯함", "의견", "찬성")]})
     r = await Writer(local, claude, max_retries=1).structure(StructureRequest(**structure_body()))
     assert r.status == "ok" and r.source == "api" and r.attempts == 3
+
+
+def test_prompts_show_names_not_member_ids(client, llm):
+    """/process-message는 speaker·owner를 member_id로 넘긴다. 프롬프트에는 학습 데이터처럼 이름으로 보여야 함."""
+    board = {**BOARD, "common": [item("c1", "MVP 범위 줄이기", ["u1", "u3"], evidence=["msg_3"])],
+             "todos": [item("msg_4-4", "디자인 시안 1차", ["u2"], owner="u2", due="2026-11-27", evidence=["msg_4"])]}
+    llm.queue("summary", {"sentences": [{"text": "범위를 줄이자는 데 의견이 모였어요.", "evidence": ["c1"]}]})
+    client.post("/write/summary", json={**summary_body(), "board": board, "members": MEMBERS})
+    assert "c1: MVP 범위 줄이기 (지민, 하준)" in llm.calls[0]
+    assert "담당 서연" in llm.calls[0] and "u2" not in llm.calls[0]

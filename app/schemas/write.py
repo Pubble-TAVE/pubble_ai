@@ -60,6 +60,7 @@ class StructureResponse(WriteMeta):
 # ---------- 상황 요약: 현황판 → 2~3문장 ----------
 class SummaryRequest(Scope):
     agenda_title: str
+    members: list[Member] = Field(default_factory=list, description="현황판의 팀원 ID를 이름으로 보여주는 데 씀")
     board: BoardResponse = Field(description="/board 응답 그대로")
 
 

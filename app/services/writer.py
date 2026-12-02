@@ -213,7 +213,7 @@ class Writer:
         if _board_empty(req.board):
             return SummaryResponse(status=WriteStatus.skipped)
         valid = _board_evidence(req.board)
-        prompt = prompts.summary(req.agenda_title, req.board)
+        prompt = prompts.summary(req.agenda_title, req.board, req.members)
 
         async def post(d):
             return await self._clean("summary", d["sentences"], valid)
