@@ -1,7 +1,7 @@
 from app.schemas.common import Source
 from app.schemas.write import StructureRequest
 from app.services.writer import Writer
-from tests.conftest import BOARD, MEMBERS, SCOPE, FakeLLM, msg
+from tests.conftest import BOARD, MEMBERS, SCOPE, FakeLLM, msg, item
 
 SEORYEON = ("저도 정리해봤는데요\n- 일정이 빠듯한 건 동의합니다\n"
             "- 근데 놓친 내용 요약은 빼면 아쉬워요\n- 시안은 제가 금요일까지 1차 올릴게요")
