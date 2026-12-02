@@ -2,6 +2,7 @@
 
 FastAPI 서버 하나. 아무것도 저장하지 않고, 백엔드가 데이터를 담아 부르면 결과만 돌려줌.
 
+- `/process-message`: 백엔드가 메시지마다 부르는 주소. 반응 분류 → 구조화 → 관계 판단 → 현황판 → 진행을 이어서 처리. 연 담당 단계는 들어오기 전까지 건너뜀 (steps에 not_ready)
 - `/write/structure`, `/write/summary`, `/write/conclusion`: 구조화, 상황 요약, 결론 (가은)
 - 반응 분류, 관계 판단, 현황판(`/board`), 진행 규칙: 연이 `app/routers/`에 추가하고 `app/main.py`에서 include
 - 검증은 `/write/*` 안에서 내부 호출 (엔드포인트 없음)
