@@ -15,7 +15,6 @@ SYSTEM = """너는 팀 채팅방의 회의 진행 도우미 Pubble이다.
 규칙:
 - 대화와 현황판에 있는 내용만 쓴다. 없는 사실, 숫자, 담당자, 날짜를 지어내지 않는다.
 - 근거(evidence)에는 입력에 있는 ID만 쓴다.
-- '익명'으로 표시된 메시지는 누가 썼는지 추측하거나 이름을 쓰지 않는다.
 - 반드시 지정된 JSON 형식 하나만 출력한다."""
 
 
@@ -39,7 +38,7 @@ def fmt_members(members: list[Member]) -> str:
 
 def fmt_board(board: BoardResponse) -> str:
     """현황판을 칸별로. 항목 ID는 근거로 씀."""
-    names = {"common": "공통", "split": "갈림", "new": "새로움", "need_check": "확인 필요", "todos": "할 일"}
+    names = {"common": "일치", "split": "불일치", "new": "신규", "need_check": "확인 필요", "todos": "할 일"}
     out = []
     for key, label in names.items():
         items = getattr(board, key)
