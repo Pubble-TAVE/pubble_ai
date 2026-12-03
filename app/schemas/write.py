@@ -45,7 +45,7 @@ class Point(BaseModel):
     type: PointType
     stance: Stance
     reason: str | None = None
-    target: str | None = Field(None, description="무엇에 대한 말인지 주제 텍스트. 질문·요청은 받는 사람 또는 '전원'")
+    target: str | None = Field(None, description="무엇에 대한 말인지 주제 텍스트. 질문·요청은 받는 사람 member_id 또는 '전원'")
     owner: str | None = Field(None, description="할 일의 담당자 팀원 ID")
     due: date | None = None
     answer_to: str | None = Field(None, description="이 포인트가 답한 질문·요청의 포인트 ID (open_items 중)")

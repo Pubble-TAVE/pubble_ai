@@ -8,7 +8,7 @@ router = APIRouter(tags=["메시지 처리"])
 
 
 def _processor(request: Request) -> Processor:
-    # 연 담당 단계(반응 분류, 관계 판단, 진행)가 들어오면 main.py에서 Processor에 끼워 app.state.processor로 둔다
+    # main.py가 연 담당 단계까지 끼운 Processor를 둔다. 테스트처럼 없으면 구조화 + 현황판만
     return getattr(request.app.state, "processor", None) or Processor(request.app.state.writer)
 
 
