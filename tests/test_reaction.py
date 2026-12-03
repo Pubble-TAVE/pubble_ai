@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 
 from app.schemas.common import Member, Message, Source
-from app.services.reaction import ReactionClassifier, build_prompt
+from app.services.reaction import GUIDE, ReactionClassifier, build_prompt
 
 
 class FakeLLM:
@@ -105,3 +105,8 @@ def test_prompt_has_task_recent_and_target():
     assert p.startswith("[task] reaction")
     assert "[msg_3] 지민" in p and "[msg_4] 서연" in p
     assert p.index("분류할 메시지") < p.index("[msg_5] 하준") and "↩ msg_4에 답장" in p
+
+
+def test_guide_says_accepting_a_request_is_agreement():
+    """현황판은 요청 받은 사람의 동의만 수락으로 셈 (확인은 안 셈). 데이터 생성 규칙과 같게."""
+    assert "요청이나 질문을 받은 사람의 수락" in GUIDE and "동의 (확인 아님)" in GUIDE
