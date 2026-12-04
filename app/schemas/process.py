@@ -2,9 +2,10 @@
 
 백엔드는 메시지마다 이 주소 하나만 부른다. AI 서버가 안에서
 반응 분류 → 구조화 → 관계 판단 → 현황판 → 진행을 이어서 처리한다.
-AI 서버는 아무것도 저장하지 않으므로 지금 상태(state)를 매번 전부 받는다.
+
+AI 서버는 아무것도 저장하지 않는다. 대신 안건 상태(state)를 응답에 통째로 돌려주고,
+백엔드는 그걸 안건마다 저장했다가 다음 요청에 그대로 넣는다 (안을 볼 필요 없음).
 """
-from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -18,16 +19,14 @@ StepStatus = Literal["ok", "skipped", "failed", "not_ready"]
 
 
 class State(BaseModel):
-    """백엔드가 저장해둔 지금 안건의 상태. 새 안건이면 전부 비어 있음."""
+    """AI가 만들고 고치는 안건 상태. 백엔드는 읽거나 고치지 않고 저장했다가 그대로 다시 보낸다."""
 
-    points: list[PointIn] = Field(default_factory=list, description="지금까지 포인트 (speaker 포함)")
-    clusters: list[ClusterIn] = Field(default_factory=list)
-    reactions: list[ReactionIn] = Field(default_factory=list)
-    participation: list[Participation] = Field(default_factory=list)
-    stage: Stage | None = Field(None, description="직전 응답의 stage. 새 안건이면 null")
-    open_vote: bool = False
-    last_actions: list[LastAction] = Field(
-        default_factory=list, description="AI가 한 멘트. 응답 action을 at(보낸 시각)과 함께 그대로 저장해서 보냄")
+    points: list[PointIn] = Field(default_factory=list, description="지금까지 포인트 (말한 사람 포함)")
+    clusters: list[ClusterIn] = Field(default_factory=list, description="포인트 묶음")
+    reactions: list[ReactionIn] = Field(default_factory=list, description="동의, 반대, 확인 반응")
+    participation: list[Participation] = Field(default_factory=list, description="팀원별 메시지 수")
+    stage: Stage | None = Field(None, description="회의 단계 (진행 규칙이 씀)")
+    last_actions: list[LastAction] = Field(default_factory=list, description="AI가 한 진행 멘트 (같은 멘트 반복 방지)")
 
 
 class ProcessRequest(Scope):
@@ -36,8 +35,8 @@ class ProcessRequest(Scope):
     agenda_title: str
     agenda_form: AgendaForm | None = None
     members: list[Member]
-    now: date
-    state: State = Field(default_factory=State)
+    open_vote: bool = Field(False, description="이 안건에 진행 중인 투표가 있으면 true")
+    state: State | None = Field(None, description="직전 응답의 state 그대로. 안건의 첫 메시지면 null")
 
 
 class ReactionOut(BaseModel):
@@ -47,20 +46,18 @@ class ReactionOut(BaseModel):
 
 
 class NewPoint(Point):
-    speaker: str = Field(description="말한 사람 member_id. 백엔드가 저장했다가 다음 state.points에 다시 보냄")
+    speaker: str = Field(description="말한 사람 member_id")
 
 
 class Action(BaseModel):
     type: ActionType = "none"
-    text: str | None = None
-    buttons: list[str] = Field(default_factory=list)
+    text: str | None = Field(None, description="채팅방에 Pubble 메시지로 올릴 멘트")
+    buttons: list[str] = Field(default_factory=list, description='"투표 열기" 또는 "종료"')
     targets: list[str] = Field(default_factory=list, description="지목한 팀원 member_id")
-    template: str | None = Field(None, description="멘트 종류. last_actions에 그대로 저장 (같은 멘트 반복 방지)")
-    item_id: str | None = Field(None, description="멘트가 가리킨 현황판 항목 ID. last_actions에 그대로 저장")
 
 
 class Steps(BaseModel):
-    """단계별 결과. not_ready는 아직 코드가 없는 단계 (연 담당, 들어오면 채움)."""
+    """단계별 결과. not_ready는 그 단계 없이 만든 Processor (테스트용)."""
 
     reaction: StepStatus = "not_ready"
     structure: StepStatus = "skipped"
@@ -70,10 +67,7 @@ class Steps(BaseModel):
 
 
 class ProcessResponse(BaseModel):
-    reaction: ReactionOut | None = None
-    new_points: list[NewPoint] = Field(default_factory=list)
-    clusters: list[ClusterIn] = Field(default_factory=list, description="바뀐 뒤 묶음 전체")
     board: BoardResponse
     action: Action = Field(default_factory=Action)
-    stage: Stage | None = Field(None, description="이번 메시지 뒤의 단계. 저장했다가 다음 state.stage로 보냄")
+    state: State = Field(description="다음 요청에 그대로 넣을 안건 상태")
     steps: Steps = Field(default_factory=Steps)

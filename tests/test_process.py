@@ -1,4 +1,4 @@
-"""/process-message: 단계를 순서대로 이어 부르는지, 연 담당 단계(반응 분류, 관계 판단, 진행)와 맞물리는지."""
+"""/process-message: 단계를 순서대로 이어 부르는지, 연 담당 단계와 맞물리는지, 응답 state를 다음 요청에 그대로 넣으면 이어지는지."""
 import asyncio
 
 from app.main import app
@@ -15,7 +15,7 @@ QUESTION = {"id": "msg_3-1", "text": "디자인 시안 언제 나오나", "type"
 
 def body(text="시안은 제가 금요일까지 올릴게요", member="u2", mid="msg_4", **state):
     return {
-        **SCOPE, "agenda_title": "MVP 범위 줄이기", "agenda_form": "선택", "members": MEMBERS, "now": "2026-11-24",
+        **SCOPE, "agenda_title": "MVP 범위 줄이기", "agenda_form": "선택", "members": MEMBERS,
         "message": msg(mid, member, text),
         "recent_messages": [msg("msg_3", "u1", "서연님 디자인 시안은 언제쯤 나올까요?")],
         "state": {"points": [QUESTION], **state},
@@ -33,9 +33,9 @@ def test_without_yeon_steps_structure_and_board_run(client, llm):
     r = client.post("/process-message", json=body()).json()
     assert r["steps"] == {"reaction": "not_ready", "structure": "ok", "relate": "not_ready",
                           "board": "ok", "facilitate": "not_ready"}
-    assert r["reaction"] is None and r["action"]["type"] == "none"
+    assert r["action"]["type"] == "none"
     assert "msg_3-1: 디자인 시안 언제 나오나 (지민)" in llm.calls[0]  # 확인 필요 칸을 state로 직접 계산해서 구조화에 넘김
-    p = r["new_points"][0]
+    p = r["state"]["points"][-1]
     assert p["id"] == "msg_4-1" and p["speaker"] == "u2" and p["due"] == "2026-11-27"
     assert r["board"]["need_check"] == []  # 답이 달린 질문은 확인 필요에서 빠짐
     assert [t["text"] for t in r["board"]["todos"]] == ["디자인 시안 1차"]
@@ -45,7 +45,7 @@ def test_structure_failure_does_not_stop_board(client, llm):
     llm.queue("structure", "JSON 아님", "JSON 아님")
     r = client.post("/process-message", json=body()).json()
     assert r["steps"]["structure"] == "failed" and r["steps"]["board"] == "ok"
-    assert r["new_points"] == []
+    assert len(r["state"]["points"]) == 1  # 새 포인트 없음, 기존 상태는 그대로 돌려줌
     assert [i["id"] for i in r["board"]["need_check"]] == ["msg_3-1"]  # 기존 상태로 현황판은 계속 계산
 
 
@@ -66,17 +66,18 @@ def test_agree_skips_structure_and_counts_on_board(llm):
     r = asyncio.run(full(llm).process(req))
     assert [c.split("\n", 1)[0] for c in llm.calls] == ["[task] reaction"]  # 동의는 구조화, 관계 판단 안 부름
     assert r.steps.reaction == "ok" and r.steps.structure == "skipped" and r.steps.relate == "skipped"
-    assert r.reaction.reaction == "동의" and r.reaction.reply_to == "msg_3"
+    assert r.state.reactions[-1].reaction == "동의" and r.state.reactions[-1].reply_to == "msg_3"
     common = r.board.common[0]
     assert common.text == "MVP 범위 줄이기" and len(common.people) == 2  # 동의가 인원수에 들어감
-    assert r.steps.facilitate == "ok" and r.action.template == "start" and r.stage == "의견 수집"  # 처음 불린 메시지
+    assert r.steps.facilitate == "ok" and r.action.type == "message"  # 처음 불린 메시지 → 안건 시작 멘트
+    assert r.state.last_actions[-1].template == "start" and r.state.stage == "의견 수집"
 
 
 def test_reaction_failure_goes_to_structure(llm):
     llm.queue("reaction", "JSON 아님", "JSON 아님")
     llm.queue("structure", todo_answer())
     r = asyncio.run(full(llm).process(ProcessRequest(**body())))
-    assert r.steps.reaction == "failed" and r.reaction.reaction == "내용 있음"
+    assert r.steps.reaction == "failed" and r.state.reactions == []  # 내용 있음으로 넘겨서 반응 저장 없음
     assert r.steps.structure == "ok" and r.steps.relate == "ok"  # 할 일은 묶지 않아서 LLM 안 부름
     assert [t.text for t in r.board.todos] == ["디자인 시안 1차"]
 
@@ -95,13 +96,13 @@ def test_relate_changes_are_merged_into_all_clusters(llm):
                                 points=[OPINION, {**OPINION, "id": "msg_2-1", "text": "디자인 먼저", "speaker": "u2"}],
                                 clusters=[{"id": "c1", "points": [{"id": "msg_1-1", "relation": "같음"}]}, other]))
     r = asyncio.run(full(llm).process(req))
-    assert [c.id for c in r.clusters] == ["c1", "c9", "c10"]  # 바뀐 c1은 제자리, 안 바뀐 c9 유지, 새 묶음은 뒤에
-    assert [p.id for p in r.clusters[0].points] == ["msg_1-1", "msg_5-1"]
+    assert [c.id for c in r.state.clusters] == ["c1", "c9", "c10"]  # 바뀐 c1은 제자리, 안 바뀐 c9 유지, 새 묶음은 뒤에
+    assert [p.id for p in r.state.clusters[0].points] == ["msg_1-1", "msg_5-1"]
     assert [i.text for i in r.board.split] == ["MVP 범위 줄이기"]  # 이번 메시지까지 반영된 현황판
 
 
 def test_facilitate_sees_current_message_and_returns_template(llm):
-    """진행은 이번 메시지까지 반영된 상태로 판단. 응답 action의 template, item_id와 stage를 백엔드가 저장."""
+    """진행은 이번 메시지까지 반영된 상태로 판단. 멘트 기록과 단계는 state에 들어감."""
     llm.queue("reaction", {"reaction": "반대", "reply_to": "msg_3", "reply_confidence": 0.9})
     state = dict(stage="의견 수집",
                  points=[{**OPINION, "id": "msg_3-1", "evidence": ["msg_3"]},
@@ -111,8 +112,9 @@ def test_facilitate_sees_current_message_and_returns_template(llm):
                  participation=[{"member_id": "u1", "message_count": 2}, {"member_id": "u2", "message_count": 2}])
     r = asyncio.run(full(llm).process(ProcessRequest(**body(text="그건 좀..", member="u3", mid="msg_5", **state))))
     # 이번 반대로 불일치가 생겨 일치, 불일치, 신규가 처음 다 참 → 중간 정리. u3는 지금 말했으니 미참여 아님
-    assert r.action.template == "midpoint" and r.action.type == "message" and r.action.targets == []
-    assert r.stage == "정리 중"
+    assert r.state.last_actions[-1].template == "midpoint" and r.action.type == "message" and r.action.targets == []
+    assert r.state.stage == "정리 중"
+    assert {p.member_id: p.message_count for p in r.state.participation} == {"u1": 2, "u2": 2, "u3": 1}
 
 
 def test_question_target_name_becomes_member_id(llm):
@@ -122,8 +124,30 @@ def test_question_target_name_becomes_member_id(llm):
     from app.services.writer import Writer
     req = ProcessRequest(**body(text="서연님 디자인 시안은 언제쯤 나올까요?", member="u1", mid="msg_3", points=[]))
     r = asyncio.run(Processor(Writer(llm, fallback=None, max_retries=1)).process(req))
-    assert r.new_points[0].target == "u2"
+    assert r.state.points[-1].target == "u2"
     assert r.board.need_check[0].target == "u2"
+
+
+def test_state_round_trip(llm):
+    """첫 메시지는 state 없이, 다음 메시지는 직전 응답 state를 그대로 넣음 → 이어서 계산, 같은 멘트 반복 없음."""
+    llm.queue("reaction", {"reaction": "내용 있음", "reply_to": None, "reply_confidence": 0},
+              {"reaction": "동의", "reply_to": "msg_1", "reply_confidence": 0.9})
+    llm.queue("structure", {"points": [OPINION_ANSWER]})
+    llm.queue("relate", {"assignments": [{"point_id": "msg_1-1", "cluster": "new1", "relation": "같음"}]})
+    first = {**SCOPE, "agenda_title": "MVP 범위 줄이기", "members": MEMBERS,
+             "message": msg("msg_1", "u1", "MVP 범위 줄이는 게 맞아요")}
+    r1 = asyncio.run(full(llm).process(ProcessRequest(**first)))
+    assert r1.state.last_actions[-1].template == "start"
+    second = {**first, "message": msg("msg_2", "u2", "저도요", at="2026-11-24T21:30:00+09:00"),
+              "recent_messages": [first["message"]],
+              "state": r1.state.model_dump(mode="json")}
+    r2 = asyncio.run(full(llm).process(ProcessRequest(**second)))
+    assert len(r2.board.common[0].people) == 2  # 앞 메시지의 포인트에 동의가 붙음
+    assert r2.action.type == "none" and len(r2.state.last_actions) == 1  # 안건 시작 멘트는 다시 안 함
+
+
+OPINION_ANSWER = {"text": "MVP 범위 줄이기", "type": "의견", "stance": "찬성", "reason": None, "target": "MVP 범위",
+                  "owner": None, "due_text": None, "due": None, "answer_to": None, "evidence": ["msg_1"]}
 
 
 def test_app_has_route():
