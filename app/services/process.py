@@ -15,7 +15,7 @@ from app.schemas.common import WriteStatus
 from app.schemas.facilitate import Participation
 from app.schemas.process import Action, NewPoint, ProcessRequest, ProcessResponse, ReactionOut, Steps
 from app.schemas.relate import RelatePoint
-from app.schemas.write import StructureRequest
+from app.schemas.write import OpenItem, StructureRequest
 from app.services.board import compute_board
 from app.services.facilitate import Facilitator
 from app.services.reaction import ReactionClassifier
@@ -38,6 +38,7 @@ class Processor:
     async def process(self, req: ProcessRequest) -> ProcessResponse:
         steps = Steps()
         st = req.state
+        open_items = _open_items(st)  # 답 안 달린 질문·요청: 백엔드가 따로 안 보내고 지금 상태로 계산
 
         # ① 반응 분류 (실패하면 분류기가 '내용 있음' + failed로 돌려줌)
         reaction: ReactionOut | None = None
@@ -57,7 +58,7 @@ class Processor:
             res = await self.writer.structure(StructureRequest(
                 project_id=req.project_id, chat_room_id=req.chat_room_id, agenda_id=req.agenda_id,
                 agenda_title=req.agenda_title, agenda_form=req.agenda_form, members=req.members,
-                message=req.message, recent_messages=req.recent_messages, open_items=st.open_items, now=req.now,
+                message=req.message, recent_messages=req.recent_messages, open_items=open_items, now=req.now,
             ))
             steps.structure = _STRUCTURE_STEP.get(res.status, "failed")
             new_points = [NewPoint(**p.model_dump(), speaker=req.message.member_id) for p in res.points]
@@ -110,6 +111,18 @@ class Processor:
 
         return ProcessResponse(reaction=reaction, new_points=new_points, clusters=clusters,
                                board=board, action=action, stage=stage, steps=steps)
+
+
+def _open_items(st) -> list[OpenItem]:
+    """이번 메시지 전 현황판의 확인 필요 칸 (구조화가 답이 달렸는지 판단하는 데 씀)."""
+    if not st.points:
+        return []
+    try:
+        board = compute_board(*BoardRequest(points=st.points, clusters=st.clusters, reactions=st.reactions).to_domain())
+    except Exception:
+        log.exception("확인 필요 칸 계산 실패")
+        return []
+    return [OpenItem(id=i.id, text=i.text, speaker=i.people[0].name if i.people else "") for i in board.need_check]
 
 
 def _relate_point(p: PointIn | NewPoint) -> RelatePoint:

@@ -18,8 +18,7 @@ def body(text="시안은 제가 금요일까지 올릴게요", member="u2", mid=
         **SCOPE, "agenda_title": "MVP 범위 줄이기", "agenda_form": "선택", "members": MEMBERS, "now": "2026-11-24",
         "message": msg(mid, member, text),
         "recent_messages": [msg("msg_3", "u1", "서연님 디자인 시안은 언제쯤 나올까요?")],
-        "state": {"points": [QUESTION],
-                  "open_items": [{"id": "msg_3-1", "text": "디자인 시안 언제 나오나", "speaker": "u1"}], **state},
+        "state": {"points": [QUESTION], **state},
     }
 
 
@@ -35,6 +34,7 @@ def test_without_yeon_steps_structure_and_board_run(client, llm):
     assert r["steps"] == {"reaction": "not_ready", "structure": "ok", "relate": "not_ready",
                           "board": "ok", "facilitate": "not_ready"}
     assert r["reaction"] is None and r["action"]["type"] == "none"
+    assert "msg_3-1: 디자인 시안 언제 나오나 (지민)" in llm.calls[0]  # 확인 필요 칸을 state로 직접 계산해서 구조화에 넘김
     p = r["new_points"][0]
     assert p["id"] == "msg_4-1" and p["speaker"] == "u2" and p["due"] == "2026-11-27"
     assert r["board"]["need_check"] == []  # 답이 달린 질문은 확인 필요에서 빠짐
@@ -62,7 +62,7 @@ OPINION = {"id": "msg_1-1", "text": "MVP 범위 줄이기", "type": "의견", "s
 def test_agree_skips_structure_and_counts_on_board(llm):
     llm.queue("reaction", {"reaction": "동의", "reply_to": "msg_3", "reply_confidence": 0.9})
     req = ProcessRequest(**body(text="ㅇㅋ 저도요", member="u3", mid="msg_5", points=[
-        {**OPINION, "evidence": ["msg_3"], "id": "msg_3-1"}], open_items=[]))
+        {**OPINION, "evidence": ["msg_3"], "id": "msg_3-1"}]))
     r = asyncio.run(full(llm).process(req))
     assert [c.split("\n", 1)[0] for c in llm.calls] == ["[task] reaction"]  # 동의는 구조화, 관계 판단 안 부름
     assert r.steps.reaction == "ok" and r.steps.structure == "skipped" and r.steps.relate == "skipped"
@@ -91,7 +91,7 @@ def test_relate_changes_are_merged_into_all_clusters(llm):
     llm.queue("relate", {"assignments": [{"point_id": "msg_5-1", "cluster": "c1", "relation": "반대"},
                                          {"point_id": "msg_5-2", "cluster": "new1", "relation": "같음"}]})
     other = {"id": "c9", "points": [{"id": "msg_2-1", "relation": "같음"}]}
-    req = ProcessRequest(**body(text="범위는 그대로 두고 투표는 직접 만들어요", member="u3", mid="msg_5", open_items=[],
+    req = ProcessRequest(**body(text="범위는 그대로 두고 투표는 직접 만들어요", member="u3", mid="msg_5",
                                 points=[OPINION, {**OPINION, "id": "msg_2-1", "text": "디자인 먼저", "speaker": "u2"}],
                                 clusters=[{"id": "c1", "points": [{"id": "msg_1-1", "relation": "같음"}]}, other]))
     r = asyncio.run(full(llm).process(req))
@@ -103,7 +103,7 @@ def test_relate_changes_are_merged_into_all_clusters(llm):
 def test_facilitate_sees_current_message_and_returns_template(llm):
     """진행은 이번 메시지까지 반영된 상태로 판단. 응답 action의 template, item_id와 stage를 백엔드가 저장."""
     llm.queue("reaction", {"reaction": "반대", "reply_to": "msg_3", "reply_confidence": 0.9})
-    state = dict(open_items=[], stage="의견 수집",
+    state = dict(stage="의견 수집",
                  points=[{**OPINION, "id": "msg_3-1", "evidence": ["msg_3"]},
                          {**OPINION, "id": "msg_2-1", "text": "투표 기능 빼기", "speaker": "u2", "evidence": ["msg_2"]},
                          {**OPINION, "id": "msg_1-1", "text": "익명 빼기", "speaker": "u2", "evidence": ["msg_1"]}],
@@ -120,7 +120,7 @@ def test_question_target_name_becomes_member_id(llm):
         {"text": "디자인 시안 언제 나오나", "type": "질문", "stance": "없음", "reason": None, "target": "서연",
          "owner": None, "due_text": None, "due": None, "answer_to": None, "evidence": ["msg_3"]}]})
     from app.services.writer import Writer
-    req = ProcessRequest(**body(text="서연님 디자인 시안은 언제쯤 나올까요?", member="u1", mid="msg_3", open_items=[], points=[]))
+    req = ProcessRequest(**body(text="서연님 디자인 시안은 언제쯤 나올까요?", member="u1", mid="msg_3", points=[]))
     r = asyncio.run(Processor(Writer(llm, fallback=None, max_retries=1)).process(req))
     assert r.new_points[0].target == "u2"
     assert r.board.need_check[0].target == "u2"

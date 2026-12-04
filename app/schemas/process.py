@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from app.schemas.board import BoardResponse, ClusterIn, PointIn, ReactionIn
 from app.schemas.common import Member, Message, Scope
 from app.schemas.facilitate import ActionType, LastAction, Participation, Stage
-from app.schemas.write import AgendaForm, OpenItem, Point
+from app.schemas.write import AgendaForm, Point
 
 StepStatus = Literal["ok", "skipped", "failed", "not_ready"]
 
@@ -23,7 +23,6 @@ class State(BaseModel):
     points: list[PointIn] = Field(default_factory=list, description="지금까지 포인트 (speaker 포함)")
     clusters: list[ClusterIn] = Field(default_factory=list)
     reactions: list[ReactionIn] = Field(default_factory=list)
-    open_items: list[OpenItem] = Field(default_factory=list, description="현황판 확인 필요 칸 항목")
     participation: list[Participation] = Field(default_factory=list)
     stage: Stage | None = Field(None, description="직전 응답의 stage. 새 안건이면 null")
     open_vote: bool = False
