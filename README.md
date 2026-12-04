@@ -2,9 +2,13 @@
 
 FastAPI 서버 하나. 아무것도 저장하지 않고, 백엔드가 데이터를 담아 부르면 결과만 돌려줌.
 
-- `/process-message`: 백엔드가 메시지마다 부르는 주소. 반응 분류 → 구조화 → 관계 판단 → 현황판 → 진행을 이어서 처리. 안건 상태(state)는 응답으로 돌려주고 백엔드가 다음 요청에 그대로 넣음
-- `/write/structure`, `/write/summary`, `/write/conclusion`: 구조화, 상황 요약, 결론 (가은)
-- 반응 분류, 관계 판단, 현황판(`/board`), 진행 규칙: 연이 `app/routers/`에 추가하고 `app/main.py`에서 include
+백엔드가 부르는 주소는 세 개. 안건 상태(state)는 AI가 응답으로 돌려주고, 백엔드는 안건마다 저장했다가 세 주소에 그대로 넣음 (형식: `app/schemas/process.py`).
+
+- `/process-message`: 메시지마다. 반응 분류 → 구조화 → 관계 판단 → 현황판 → 진행을 이어서 처리
+- `/write/summary`: 요약 버튼. state → 2~3문장
+- `/write/conclusion`: [종료]. state → 결론 초안, 할 일, 미결, 흐름
+- 개발·확인용: `/write/structure`, `/board`
+- 반응 분류, 관계 판단, 진행 규칙(연)은 `/process-message` 안에서 부름
 - 검증은 `/write/*` 안에서 내부 호출 (엔드포인트 없음)
 - 기준 문서: 노션 '구조화 출력 JSON 스키마 확정' 카드, '합성 대화 데이터 생성 기준 (v2)', '[백엔드 전달] 바뀐 기능 + AI 서버 API 초안'
 

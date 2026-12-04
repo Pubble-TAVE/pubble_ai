@@ -12,13 +12,17 @@
 한 단계가 실패해도 멈추지 않고 다음 단계를 계속한다. 실패는 steps에 남는다.
 """
 import logging
+from datetime import date
 
 from app.schemas.board import BoardRequest, BoardResponse, ClusterIn, PointIn, ReactionIn
 from app.schemas.common import WriteStatus
 from app.schemas.facilitate import LastAction, Participation
-from app.schemas.process import Action, NewPoint, ProcessRequest, ProcessResponse, ReactionOut, State, Steps
+from app.schemas.common import Message
+from app.schemas.process import (
+    Action, Button, ConclusionIn, NewPoint, ProcessRequest, ProcessResponse, ReactionOut, State, Steps, SummaryIn,
+)
 from app.schemas.relate import RelatePoint
-from app.schemas.write import OpenItem, StructureRequest
+from app.schemas.write import ConclusionRequest, OpenItem, StructureRequest, SummaryRequest
 from app.services.board import compute_board
 from app.services.facilitate import Facilitator
 from app.services.reaction import ReactionClassifier
@@ -29,6 +33,7 @@ log = logging.getLogger(__name__)
 
 _STRUCTURE_STEP = {WriteStatus.ok: "ok", WriteStatus.skipped: "skipped", WriteStatus.failed: "failed"}
 _KEEP_ACTIONS = 20  # last_actions는 최근 것만 (같은 멘트 반복 방지에 충분)
+_BUTTON_ACTIONS = {"투표 열기": "open_vote", "종료": "end"}  # 진행 규칙의 버튼 글자 → 백엔드가 분기할 값
 
 
 class Processor:
@@ -90,12 +95,11 @@ class Processor:
             reactions.append(ReactionIn(id=msg.id, speaker=msg.member_id, reaction=reaction.reaction,
                                         reply_to=reaction.reply_to, reply_confidence=reaction.reply_confidence))
         try:
-            board_req = BoardRequest(points=points, clusters=clusters, reactions=reactions)
-            board = BoardResponse.from_domain(compute_board(*board_req.to_domain()))
+            board = _board(points, clusters, reactions)
         except Exception:
             log.exception("현황판 계산 실패: %s", msg.id)
             steps.board = "failed"
-            board = BoardResponse(common=[], split=[], new=[], need_check=[], todos=[])
+            board = _EMPTY_BOARD
 
         # ⑤ 진행 (이번 메시지까지 반영된 포인트, 묶음, 참여로 판단)
         participation = _count(st.participation, req)
@@ -104,10 +108,11 @@ class Processor:
             try:
                 f = self.facilitator.decide(
                     message=msg, agenda_title=req.agenda_title, members=req.members, board=board,
-                    points=points, clusters=clusters, stage=st.stage, open_vote=req.open_vote,
+                    points=points, clusters=clusters, stage=st.stage, open_vote=req.vote.status == "open",
                     participation=participation, last_actions=st.last_actions,
                 )
-                action = Action(type=f.type, text=f.text, buttons=f.buttons, targets=f.targets)
+                action = Action(type=f.type, text=f.text, targets=f.targets,
+                                buttons=[Button(label=b, action=_BUTTON_ACTIONS.get(b, b)) for b in f.buttons])
                 stage = f.stage
                 if f.type != "none":
                     last_actions.append(LastAction(type=f.type, at=msg.sent_at, targets=f.targets,
@@ -117,9 +122,51 @@ class Processor:
                 log.exception("진행 판단 실패: %s", msg.id)
                 steps.facilitate = "failed"
 
-        state = State(points=points, clusters=clusters, reactions=reactions, participation=participation,
-                      stage=stage, last_actions=last_actions[-_KEEP_ACTIONS:])
+        # 결론의 근거로 쓸 메시지: 포인트나 반응이 나온 것만 보관
+        messages = list(st.messages)
+        if new_points or len(reactions) > len(st.reactions):
+            messages.append(msg)
+        state = State(messages=messages, points=points, clusters=clusters, reactions=reactions,
+                      participation=participation, stage=stage, last_actions=last_actions[-_KEEP_ACTIONS:])
         return ProcessResponse(board=board, action=action, state=state, steps=steps)
+
+    # ---------- 요약, 결론: state로 현황판을 다시 계산해서 글쓰기에 넘김 ----------
+    async def summary(self, req: SummaryIn):
+        st = req.state or State()
+        return await self.writer.summary(SummaryRequest(
+            project_id=req.project_id, chat_room_id=req.chat_room_id, agenda_id=req.agenda_id,
+            agenda_title=req.agenda_title, members=req.members, board=board_of(st)))
+
+    async def conclusion(self, req: ConclusionIn):
+        st = req.state or State()
+        return await self.writer.conclusion(ConclusionRequest(
+            project_id=req.project_id, chat_room_id=req.chat_room_id, agenda_id=req.agenda_id,
+            agenda_title=req.agenda_title, members=req.members, board=board_of(st),
+            evidence_messages=st.messages, base_date=_last_date(st.messages), existing_todos=req.existing_todos))
+
+
+_EMPTY_BOARD = BoardResponse(common=[], split=[], new=[], need_check=[], todos=[])
+
+
+def _board(points, clusters, reactions) -> BoardResponse:
+    req = BoardRequest(points=points, clusters=clusters, reactions=reactions)
+    return BoardResponse.from_domain(compute_board(*req.to_domain()))
+
+
+def board_of(st: State) -> BoardResponse:
+    """state로 현황판 계산. 비었거나 실패하면 빈 현황판 (요약, 결론은 skipped)."""
+    if not st.points:
+        return _EMPTY_BOARD
+    try:
+        return _board(st.points, st.clusters, st.reactions)
+    except Exception:
+        log.exception("현황판 계산 실패 (state)")
+        return _EMPTY_BOARD
+
+
+def _last_date(messages: list[Message]) -> date:
+    """결론의 기준 날짜: 마지막 근거 메시지 날짜 (없으면 오늘)."""
+    return max(m.sent_at for m in messages).date() if messages else date.today()
 
 
 def _open_items(st: State) -> list[OpenItem]:
@@ -127,7 +174,7 @@ def _open_items(st: State) -> list[OpenItem]:
     if not st.points:
         return []
     try:
-        board = compute_board(*BoardRequest(points=st.points, clusters=st.clusters, reactions=st.reactions).to_domain())
+        board = _board(st.points, st.clusters, st.reactions)
     except Exception:
         log.exception("확인 필요 칸 계산 실패")
         return []

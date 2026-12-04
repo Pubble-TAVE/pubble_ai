@@ -7,7 +7,7 @@ from app.services.facilitate import Facilitator
 from app.services.process import Processor
 from app.services.reaction import ReactionClassifier
 from app.services.relate import Relater
-from tests.conftest import MEMBERS, SCOPE, msg
+from tests.conftest import MEMBERS, SCOPE, FakeLLM, msg
 
 QUESTION = {"id": "msg_3-1", "text": "디자인 시안 언제 나오나", "type": "질문", "stance": "없음", "target": "u2",
             "evidence": ["msg_3"], "speaker": "u1"}
@@ -148,6 +148,64 @@ def test_state_round_trip(llm):
 
 OPINION_ANSWER = {"text": "MVP 범위 줄이기", "type": "의견", "stance": "찬성", "reason": None, "target": "MVP 범위",
                   "owner": None, "due_text": None, "due": None, "answer_to": None, "evidence": ["msg_1"]}
+
+
+def round_trip(llm):
+    """메시지 두 개를 처리한 응답 state (요약, 결론 테스트용)."""
+    llm.queue("reaction", {"reaction": "내용 있음", "reply_to": None, "reply_confidence": 0},
+              {"reaction": "동의", "reply_to": "msg_1", "reply_confidence": 0.9},
+              {"reaction": "잡담", "reply_to": None, "reply_confidence": 0})
+    llm.queue("structure", {"points": [OPINION_ANSWER]})
+    llm.queue("relate", {"assignments": [{"point_id": "msg_1-1", "cluster": "new1", "relation": "같음"}]})
+    base = {**SCOPE, "agenda_title": "MVP 범위 줄이기", "members": MEMBERS}
+    m1, m2 = msg("msg_1", "u1", "MVP 범위 줄이는 게 맞아요"), msg("msg_2", "u2", "저도요", at="2026-11-26T10:00:00+09:00")
+    proc = full(llm)
+    st = asyncio.run(proc.process(ProcessRequest(**base, message=m1))).state
+    st = asyncio.run(proc.process(ProcessRequest(**base, message=m2, recent_messages=[m1], state=st))).state
+    m3 = msg("msg_3", "u3", "ㅋㅋ 배고프다", at="2026-11-26T11:00:00+09:00")
+    st = asyncio.run(proc.process(ProcessRequest(**base, message=m3, recent_messages=[m1, m2], state=st))).state
+    return base, st
+
+
+def test_state_keeps_only_messages_with_points_or_reactions(llm):
+    _, st = round_trip(llm)
+    assert [m.id for m in st.messages] == ["msg_1", "msg_2"]  # 잡담은 결론 근거에 안 넣음
+    assert st.version == 1
+
+
+def test_summary_and_conclusion_take_state(client, llm):
+    base, st = round_trip(llm)
+    state = st.model_dump(mode="json")
+    llm.queue("summary", {"sentences": [{"text": "범위를 줄이자는 데 의견이 모였어요.", "evidence": ["c1"]}]})
+    r = client.post("/write/summary", json={**base, "state": state}).json()
+    assert r["status"] == "ok" and "c1: MVP 범위 줄이기 (지민, 서연)" in llm.calls[-1]
+
+    llm.queue("conclusion", {"decision": {"text": "MVP 범위 축소", "evidence": ["msg_1", "msg_2"]}, "todos": [],
+                             "open_issues": [], "flow": [{"text": "범위 축소에 동의", "evidence": ["msg_2"]}]})
+    r = client.post("/write/conclusion", json={**base, "state": state, "existing_todos": []}).json()
+    assert r["status"] == "ok" and r["draft"]["decision"]["text"] == "MVP 범위 축소"
+    assert "[msg_2] 서연" in llm.calls[-1] and "2026-11-26" in llm.calls[-1]  # 근거 메시지, 기준 날짜는 state에서
+
+
+def test_summary_without_state_is_skipped(client, llm):
+    r = client.post("/write/summary", json={**SCOPE, "agenda_title": "범위", "members": MEMBERS, "state": None}).json()
+    assert r["status"] == "skipped" and not llm.calls
+
+
+def test_vote_and_buttons_format():
+    """투표는 status로 받고, 버튼은 label(화면)과 action(백엔드 분기)으로 나감."""
+    from app.schemas.facilitate import FacilitateResult
+    from app.services.writer import Writer
+
+    class Fixed:
+        def decide(self, **kw):
+            assert kw["open_vote"] is True  # vote.status open → 진행 규칙에는 열린 투표 있음
+            return FacilitateResult(type="message", template="end", text="마무리할까요?", buttons=["종료", "투표 열기"])
+
+    req = ProcessRequest(**{**SCOPE, "agenda_title": "범위", "members": MEMBERS, "message": msg("msg_1", "u1", "ㅋㅋ"),
+                            "vote": {"status": "open"}})
+    r = asyncio.run(Processor(Writer(FakeLLM(), fallback=None), facilitator=Fixed()).process(req))
+    assert [(b.label, b.action) for b in r.action.buttons] == [("종료", "end"), ("투표 열기", "open_vote")]
 
 
 def test_app_has_route():
