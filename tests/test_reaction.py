@@ -110,3 +110,9 @@ def test_prompt_has_task_recent_and_target():
 def test_guide_says_accepting_a_request_is_agreement():
     """현황판은 요청 받은 사람의 동의만 수락으로 셈 (확인은 안 셈). 데이터 생성 규칙과 같게."""
     assert "요청이나 질문을 받은 사람의 수락" in GUIDE and "동의 (확인 아님)" in GUIDE
+
+
+def test_guide_has_addon_rule():
+    """동의, 반대에 말이 덧붙으면 새 이유나 새 안이 있을 때만 내용 있음. 데이터 기준 v2와 같게."""
+    assert "새 이유나 새 안이 있으면 내용 있음" in GUIDE
+    assert "맞아요 조절이 필요해 보여요" in GUIDE
