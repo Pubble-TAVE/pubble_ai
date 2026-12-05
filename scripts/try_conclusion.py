@@ -18,6 +18,9 @@ from app.services.teacher_guides import teacher_system
 from pipeline.clients import ClaudeCaller, UsageLog
 from pipeline.cost import report
 from pipeline.label import _evidence_ids, to_messages
+from dotenv import load_dotenv
+
+load_dotenv()  # 프로젝트 폴더의 .env를 읽음. 이미 set으로 넣은 값이 있으면 그게 우선
 
 
 def fmt(outcome: dict | None, names: dict) -> str:

@@ -8,6 +8,9 @@ import os
 from dataclasses import dataclass
 
 from app.schemas.common import Source
+from dotenv import load_dotenv
+
+load_dotenv()  # 프로젝트 폴더의 .env를 읽음. 이미 set으로 넣은 값이 있으면 그게 우선
 
 
 @dataclass
@@ -24,7 +27,7 @@ class Settings:
 
 
 def build_clients(s: Settings):
-    """(primary, fallback, conclusion) 클라이언트. fallback은 없을 수 있다."""
+    """(primary, fallback, claude) 클라이언트. fallback은 없을 수 있다. claude는 결론, 반응 분류, 관계 판단에 씀."""
     from app.llm.anthropic_client import AnthropicClient
     from app.llm.openai_compat import OpenAICompatClient
 

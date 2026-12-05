@@ -29,6 +29,7 @@ CLUSTER_SYSTEM = prompts.SYSTEM + """
 - 혼자인 포인트도 자기 묶음 하나로 둔다.
 - 안건과 관계없는 포인트는 off_topic.
 - 질문, 요청, 할 일은 묶지 않는다 (입력에 없음).
+- 같은 일의 진행 상황이 바뀐 정보("보고서 마무리 중" → "보고서 다 됐음")는 같은 묶음에 넣지 않는다. 각자 따로 둔다 (같음으로 묶으면 옛 상태가 대표로 보임).
 출력 형식: {"clusters": [{"id": "c1", "points": [{"id": "msg_3-2", "relation": "같음"}]}], "off_topic": ["msg_9-1"]}"""
 
 
@@ -40,7 +41,7 @@ def to_messages(dialog: dict) -> list[Message]:
     ]
 
 
-def check_points(points, valid_ids: set[str], open_ids: set[str]) -> list[str]:
+def check_points(points, valid_ids: set[str], open_ids: set[str], member_ids: set[str] | None = None) -> list[str]:
     """선생 라벨 형식 검사 (스키마 카드 '거르기 기준')."""
     if not isinstance(points, list):
         return ["points가 목록이 아님"]
@@ -52,6 +53,8 @@ def check_points(points, valid_ids: set[str], open_ids: set[str]) -> list[str]:
             problems.append(f"근거 ID 문제: {p.get('evidence')}")
         if p.get("type") == "할 일" and not p.get("owner"):
             problems.append("할 일인데 owner 없음")
+        elif p.get("owner") and member_ids is not None and p["owner"] not in member_ids:
+            problems.append(f"owner가 팀원 ID 하나가 아님: {p['owner']}")
         if p.get("answer_to") is not None and p["answer_to"] not in open_ids:
             problems.append(f"answer_to가 목록에 없음: {p['answer_to']}")
     return problems
@@ -82,7 +85,7 @@ async def label_dialog(order: dict, dialog: dict, claude, log: UsageLog, recent_
         entry = {"user": user, "raw": raw, "points": [], "problems": []}
         try:
             pts = json.loads(raw)["points"]
-            entry["problems"] = check_points(pts, {r.id for r in [*recent, m]}, set(open_items))
+            entry["problems"] = check_points(pts, {r.id for r in [*recent, m]}, set(open_items), set(names))
         except (json.JSONDecodeError, KeyError, TypeError) as e:
             pts, entry["problems"] = [], [f"JSON 문제: {e}"]
         if not entry["problems"]:

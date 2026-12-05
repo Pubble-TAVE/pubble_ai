@@ -1,7 +1,10 @@
+import asyncio
+
+from app.main import app
 from app.schemas.common import Source
-from app.schemas.write import StructureRequest
+from app.schemas.write import ConclusionRequest, StructureRequest, SummaryRequest
 from app.services.writer import Writer
-from tests.conftest import BOARD, MEMBERS, SCOPE, FakeLLM, msg
+from tests.conftest import BOARD, MEMBERS, SCOPE, FakeLLM, msg, item
 
 SEORYEON = ("저도 정리해봤는데요\n- 일정이 빠듯한 건 동의합니다\n"
             "- 근데 놓친 내용 요약은 빼면 아쉬워요\n- 시안은 제가 금요일까지 1차 올릴게요")
@@ -78,6 +81,12 @@ def test_structure_prompt_shows_reply(client, llm):
     assert "msg_3-1: 디자인 시안 언제 나오나" in llm.calls[0]  # 답이 없는 질문 목록
 
 
+def write(kind, body):
+    """요약, 결론의 글쓰기 규칙은 Writer로 바로 확인 (공개 주소는 state를 받음: test_process 참고)."""
+    req = SummaryRequest(**body) if kind == "summary" else ConclusionRequest(**body)
+    return asyncio.run(getattr(app.state.writer, kind)(req)).model_dump(mode="json")
+
+
 # ---------- 상황 요약 ----------
 def summary_body():
     return {**SCOPE, "agenda_title": "MVP 범위 줄이기", "board": BOARD}
@@ -89,7 +98,7 @@ def test_summary_evidence_is_board_items(client, llm):
         {"text": "놓친 내용 요약을 뺄지는 의견이 갈려 있어요.", "evidence": ["c3", "c99"]},
         {"text": "없는 항목", "evidence": ["c99"]},
     ]})
-    r = client.post("/write/summary", json=summary_body()).json()
+    r = write("summary", summary_body())
     assert r["status"] == "ok"
     assert [s["evidence"] for s in r["sentences"]] == [["c1"], ["c3"]]  # 현황판에 없는 ID는 버림
     assert "c3: 놓친 내용 요약 빼기 (지민) vs 반대 (서연)" in llm.calls[0]
@@ -97,14 +106,14 @@ def test_summary_evidence_is_board_items(client, llm):
 
 def test_summary_failed(client, llm):
     llm.queue("summary", "깨짐", "또 깨짐")
-    r = client.post("/write/summary", json=summary_body()).json()
+    r = write("summary", summary_body())
     assert r["status"] == "template"  # 못 쓰면 현황판으로 템플릿 대체
     assert r["sentences"] and all(s["evidence"] for s in r["sentences"])
 
 
 def test_summary_empty_board_skipped(client, llm):
     empty = {k: [] for k in ("common", "split", "new", "need_check", "todos")}
-    r = client.post("/write/summary", json={**summary_body(), "board": empty}).json()
+    r = write("summary", {**summary_body(), "board": empty})
     assert r["status"] == "skipped" and not llm.calls
 
 
@@ -137,7 +146,7 @@ def test_conclusion_rules(client, llm):
         "open_issues": [{"text": "놓친 내용 요약 포함 여부 미정", "evidence": ["msg_4"]}],
         "flow": [{"text": "범위 축소 제안", "evidence": ["msg_3"]}],
     })
-    r = client.post("/write/conclusion", json=conclusion_body()).json()
+    r = write("conclusion", conclusion_body())
     d = r["draft"]
     assert r["status"] == "ok"
     assert d["todos"][0]["existing_todo_id"] == "t1"  # 이미 할당된 할 일은 ID로 표시
@@ -149,13 +158,13 @@ def test_conclusion_rules(client, llm):
 def test_conclusion_no_agreement(client, llm):
     llm.queue("conclusion", {"decision": None, "todos": [],
                              "open_issues": [{"text": "범위", "evidence": ["msg_3"]}], "flow": []})
-    r = client.post("/write/conclusion", json=conclusion_body()).json()
+    r = write("conclusion", conclusion_body())
     assert r["status"] == "ok" and r["draft"]["decision"] is None  # 합의 없음은 ok + decision null
 
 
 def test_conclusion_failed_uses_template(client, llm):
     llm.queue("conclusion", "깨짐", "깨짐", "깨짐")
-    r = client.post("/write/conclusion", json=conclusion_body()).json()
+    r = write("conclusion", conclusion_body())
     assert r["status"] == "template" and r["draft"]["decision"] is None
     assert r["draft"]["todos"] or r["draft"]["open_issues"]  # 현황판 할 일, 미결로 채움
 
@@ -177,3 +186,13 @@ async def test_fallback_to_claude():
     claude.queue("structure", {"points": [p("12/11 일정이 빠듯함", "의견", "찬성")]})
     r = await Writer(local, claude, max_retries=1).structure(StructureRequest(**structure_body()))
     assert r.status == "ok" and r.source == "api" and r.attempts == 3
+
+
+def test_prompts_show_names_not_member_ids(client, llm):
+    """/process-message는 speaker·owner를 member_id로 넘긴다. 프롬프트에는 학습 데이터처럼 이름으로 보여야 함."""
+    board = {**BOARD, "common": [item("c1", "MVP 범위 줄이기", ["u1", "u3"], evidence=["msg_3"])],
+             "todos": [item("msg_4-4", "디자인 시안 1차", ["u2"], owner="u2", due="2026-11-27", evidence=["msg_4"])]}
+    llm.queue("summary", {"sentences": [{"text": "범위를 줄이자는 데 의견이 모였어요.", "evidence": ["c1"]}]})
+    write("summary", {**summary_body(), "board": board, "members": MEMBERS})
+    assert "c1: MVP 범위 줄이기 (지민, 하준)" in llm.calls[0]
+    assert "담당 서연" in llm.calls[0] and "u2" not in llm.calls[0]
