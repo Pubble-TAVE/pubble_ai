@@ -12,6 +12,7 @@ from fastapi import FastAPI
 
 from app.config import Settings, build_clients
 from app.routers import board, write
+from app.services.verifier import build_verifier
 from app.services.writer import Writer
 
 
@@ -23,6 +24,7 @@ async def lifespan(app: FastAPI):
         app.state.writer = Writer(
             primary, fallback, max_retries=s.max_retries, verify_timeout=s.verify_timeout,
             conclusion_client=conclusion,
+            verifier=build_verifier(s.verifier, s.verify_model, s.verify_threshold, s.verify_check_numbers),
         )
     yield
 
