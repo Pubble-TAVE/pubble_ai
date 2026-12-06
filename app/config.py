@@ -58,3 +58,17 @@ class BoardSettings:
 
 
 board_settings = BoardSettings()
+
+
+@dataclass(frozen=True)
+class FacilitateSettings:
+    """진행 규칙 설정. 임시값이다. 가상 대화로 돌려 보며 조정한다 (딥러닝 기능 정리 문서의 진행 규칙 표)."""
+
+    new_idea_wait: int = 10  # 신규 항목 뒤로 메시지 몇 개 동안 반응이 없으면 의견 요청
+    option_wait: int = 10  # 메시지 몇 개 동안 새 선택지(제안)가 없으면 투표 제안
+    quiet_wait: int = 5  # 전원 참여 후 메시지 몇 개 동안 새 포인트가 없으면 칸별 정리
+    repeat_min: int = 2  # 같은 사람이 같은 묶음에 몇 번 말하면 반복(교착)
+    cooldown_minutes: int = 5  # 바로 전 멘트에서 이만큼 안 지났으면 말하지 않음
+
+
+facilitate_settings = FacilitateSettings()
