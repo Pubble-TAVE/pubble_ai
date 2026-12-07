@@ -1,7 +1,7 @@
 """진행 규칙 (연 담당): 현황판과 지금 상태를 보고 AI 진행자가 지금 말할지, 뭐라고 말할지 정한다. 모델 호출 없음.
 
 /process-message 안에서 현황판 계산 다음에 부른다 (엔드포인트 없음).
-규칙은 딥러닝 기능 정리 문서의 진행 규칙 표와 같다. 숫자는 FacilitateSettings에 모아 둔 임시값이다.
+규칙은 딥러닝 기능 정리 문서의 진행 규칙 표와 같다. 숫자는 app/config.py의 FacilitateSettings에 모아 둔 임시값이다.
 
 - 표의 상황이 새로 생길 때만 말한다. 같은 멘트(template, 항목)는 다시 하지 않는다 (last_actions로 판단).
 - 바로 전 멘트에서 cooldown_minutes가 안 지났으면 말하지 않는다.
@@ -12,27 +12,13 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 from datetime import timedelta
 from typing import Optional, Sequence
 
+from app.config import FacilitateSettings, facilitate_settings
 from app.schemas.board import BoardResponse, ClusterIn, ItemOut, PointIn
 from app.schemas.common import Member, Message
 from app.schemas.facilitate import FacilitateResult, LastAction, Participation
-
-
-@dataclass(frozen=True)
-class FacilitateSettings:
-    """임시값. 가상 대화로 돌려 보며 조정한다."""
-
-    new_idea_wait: int = 10  # 신규 항목 뒤로 메시지 몇 개 동안 반응이 없으면 의견 요청
-    option_wait: int = 10  # 메시지 몇 개 동안 새 선택지(제안)가 없으면 투표 제안
-    quiet_wait: int = 5  # 전원 참여 후 메시지 몇 개 동안 새 포인트가 없으면 칸별 정리
-    repeat_min: int = 2  # 같은 사람이 같은 묶음에 몇 번 말하면 반복(교착)
-    cooldown_minutes: int = 5  # 바로 전 멘트에서 이만큼 안 지났으면 말하지 않음
-
-
-facilitate_settings = FacilitateSettings()
 
 TEMPLATES = {
     "start": "'{agenda}' 의견을 모아요. 생각나는 걸 자유롭게 남겨 주세요.",

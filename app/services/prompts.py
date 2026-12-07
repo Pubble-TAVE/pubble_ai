@@ -36,28 +36,36 @@ def fmt_members(members: list[Member]) -> str:
     return "\n".join(f"- {m.id}: {m.name}" for m in members)
 
 
-def fmt_board(board: BoardResponse) -> str:
-    """현황판을 칸별로. 항목 ID는 근거로 씀."""
-    names = {"common": "일치", "split": "불일치", "new": "신규", "need_check": "확인 필요", "todos": "할 일"}
+def _namer(members: list[Member] | None):
+    """팀원 ID(u2)를 이름(서연)으로. 이미 이름이거나 모르는 값은 그대로 (학습 데이터와 같은 모양이 되게)."""
+    names = {m.id: m.name for m in members or []}
+    return lambda v: names.get(v, v)
+
+
+def fmt_board(board: BoardResponse, members: list[Member] | None = None) -> str:
+    """현황판을 칸별로. 항목 ID는 근거로 씀. 사람은 이름으로 보여줌."""
+    name = _namer(members)
+    labels = {"common": "일치", "split": "불일치", "new": "신규", "need_check": "확인 필요", "todos": "할 일"}
     out = []
-    for key, label in names.items():
+    for key, label in labels.items():
         items = getattr(board, key)
         out.append(f"[{label}]")
         if not items:
             out.append("(없음)")
         for i in items:
-            people = ", ".join(p.name for p in i.people)
+            people = ", ".join(name(p.name) for p in i.people)
             line = f"- {i.id}: {i.text} ({people})"
             if i.opponents:
-                line += f" vs 반대 ({', '.join(p.name for p in i.opponents)})"
+                line += f" vs 반대 ({', '.join(name(p.name) for p in i.opponents)})"
             if i.owner:
-                line += f" / 담당 {i.owner}" + (f", 마감 {i.due}" if i.due else "")
+                line += f" / 담당 {name(i.owner)}" + (f", 마감 {i.due}" if i.due else "")
             out.append(line)
     return "\n".join(out)
 
 
 def structure(agenda, form, members, message, recent, open_items, now: date) -> str:
-    items = "\n".join(f"- {o.id}: {o.text} ({o.speaker})" for o in open_items) or "(없음)"
+    name = _namer(members)
+    items = "\n".join(f"- {o.id}: {o.text} ({name(o.speaker)})" for o in open_items) or "(없음)"
     return f"""[task] structure
 안건: {agenda}{f" ({form})" if form else ""}
 기준 날짜: {fmt_date(now)}
@@ -80,11 +88,11 @@ def structure(agenda, form, members, message, recent, open_items, now: date) -> 
 {{"points": [{{"text": "...", "type": "...", "stance": "...", "reason": "..." 또는 null, "target": "..." 또는 null, "owner": "..." 또는 null, "due_text": "..." 또는 null, "due": "YYYY-MM-DD" 또는 null, "answer_to": "..." 또는 null, "evidence": ["msg_id"]}}]}}"""
 
 
-def summary(agenda: str, board: BoardResponse) -> str:
+def summary(agenda: str, board: BoardResponse, members: list[Member] | None = None) -> str:
     return f"""[task] summary
 안건: {agenda}
 현황판:
-{fmt_board(board)}
+{fmt_board(board, members)}
 
 지금 어디까지 왔고 무엇이 걸려 있는지 2~3문장으로 쓴다. evidence는 현황판 항목 ID.
 출력 형식:
@@ -102,7 +110,7 @@ def conclusion(agenda, members, board: BoardResponse, messages, base_date: date,
 팀원:
 {fmt_members(members)}
 현황판:
-{fmt_board(board)}
+{fmt_board(board, members)}
 이미 할당된 할 일 (다시 등록하지 않음, 결론에 나오면 existing_todo_id로 표시):
 {existing}
 근거 메시지:

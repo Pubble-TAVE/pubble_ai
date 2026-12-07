@@ -160,6 +160,7 @@ class Writer:
         msgs = [*req.recent_messages, req.message]
         valid = _evidence_map(msgs, req.members)
         names = {m.id: m.name for m in req.members}
+        ids_by_name = {m.name: m.id for m in req.members}
         open_ids = {o.id for o in req.open_items}
         prompt = prompts.structure(
             req.agenda_title, req.agenda_form, req.members, req.message, req.recent_messages, req.open_items, req.now
@@ -193,9 +194,12 @@ class Writer:
                     dropped += 1
                     continue
                 answer_to = p.get("answer_to")
+                target = p.get("target")
+                if kind in ("질문", "요청"):  # 받는 사람은 모델이 이름으로 씀 → member_id로 ("전원"은 그대로)
+                    target = ids_by_name.get(target, target)
                 points.append(Point(
                     id=f"{req.message.id}-{len(points) + 1}",  # 포인트 ID는 코드가 붙임
-                    text=text, type=kind, stance=p["stance"], reason=p.get("reason"), target=p.get("target"),
+                    text=text, type=kind, stance=p["stance"], reason=p.get("reason"), target=target,
                     owner=owner, due=due, answer_to=answer_to if answer_to in open_ids else None,
                     evidence=evidence, verify_score=r.score,
                 ))
@@ -213,7 +217,7 @@ class Writer:
         if _board_empty(req.board):
             return SummaryResponse(status=WriteStatus.skipped)
         valid = _board_evidence(req.board)
-        prompt = prompts.summary(req.agenda_title, req.board)
+        prompt = prompts.summary(req.agenda_title, req.board, req.members)
 
         async def post(d):
             return await self._clean("summary", d["sentences"], valid)
