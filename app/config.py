@@ -24,6 +24,10 @@ class Settings:
     local_model: str = os.getenv("LOCAL_MODEL", "qwen3-1.7b-pubble")
     max_retries: int = int(os.getenv("LLM_MAX_RETRIES", "1"))  # 같은 모델로 다시 쓰는 횟수
     verify_timeout: float = float(os.getenv("VERIFY_TIMEOUT", "10"))  # 검증기 시간 초과 (초) → 실패
+    verifier: str = os.getenv("VERIFIER", "nli")  # nli | pass (pass: 근거만 있으면 통과)
+    verify_model: str = os.getenv("VERIFY_MODEL", "deliciouscat/kf-deberta-base-cross-nli")  # 12/5 세 모델 비교로 고름
+    verify_threshold: float = float(os.getenv("VERIFY_THRESHOLD", "0.5"))  # 함의 확률 기준값 (임시. 50개로 조정)
+    verify_check_numbers: bool = os.getenv("VERIFY_CHECK_NUMBERS", "1") == "1"  # 근거에 없는 숫자면 실패
 
 
 def build_clients(s: Settings):

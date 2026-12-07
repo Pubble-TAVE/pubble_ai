@@ -4,6 +4,11 @@ uvicorn>=0.30
 openai>=1.40
 anthropic>=0.70
 python-dotenv>=1.0
+# 검증기 (NLI 모델). 없으면 PassThrough로 대신 돎
+torch
+transformers
+sentencepiece
+protobuf
 # 테스트
 httpx
 pytest

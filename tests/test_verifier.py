@@ -97,3 +97,65 @@ async def test_summary_verifies_against_board_items():
     task, _, evidence = v.calls[0]
     assert task == "summary" and evidence[0].message_id == "c3"
     assert "반대: 서연" in evidence[0].text
+
+
+# ---------- NLI 검증기 (모델 대신 가짜 scorer) ----------
+from app.services.verifier import NLIVerifier, build_verifier, missing_numbers, premise_of  # noqa: E402
+
+EV = [Evidence(message_id="msg_37", speaker="현우", text="연사 리스트는 오늘 밤까지 제가 뽑아볼게요.")]
+
+
+def scorer(entailment, neutral=0.0, contradiction=0.0, seen=None):
+    def f(premise, hypothesis):
+        if seen is not None:
+            seen.append((premise, hypothesis))
+        return {"entailment": entailment, "neutral": neutral, "contradiction": contradiction}
+    return f
+
+
+async def test_nli_passes_when_entailed():
+    seen = []
+    r = await NLIVerifier(scorer(0.9, seen=seen)).verify("conclusion", "현우가 오늘 밤까지 연사 리스트를 뽑기로 함", EV)
+    assert (r.passed, r.score) == (True, 0.9)
+    assert seen == [("현우: 연사 리스트는 오늘 밤까지 제가 뽑아볼게요.", "현우가 오늘 밤까지 연사 리스트를 뽑기로 함")]
+
+
+async def test_nli_reason_contradiction_or_no_support():
+    v = NLIVerifier(scorer(0.1, neutral=0.1, contradiction=0.8))
+    assert (await v.verify("conclusion", "현우가 연사 리스트를 안 뽑기로 함", EV)).reason == "모순"
+    v = NLIVerifier(scorer(0.1, neutral=0.8, contradiction=0.1))
+    r = await v.verify("conclusion", "현우가 연사 섭외 비용을 정함", EV)
+    assert (r.passed, r.reason) == (False, "근거 없음")
+
+
+async def test_threshold_is_setting():
+    v = NLIVerifier(scorer(0.6), threshold=0.7)
+    assert not (await v.verify("conclusion", "현우가 연사 리스트를 뽑기로 함", EV)).passed
+
+
+async def test_numbers_not_in_evidence_fail_without_model():
+    seen = []
+    r = await NLIVerifier(scorer(0.99, seen=seen)).verify("conclusion", "현우가 연사 섭외에 50만 원을 쓰기로 함", EV)
+    assert (r.passed, r.reason, seen) == (False, "근거에 없는 숫자: 50", [])  # 모델을 부르지 않음
+
+
+async def test_numbers_in_evidence_are_fine_and_summary_skips_number_check():
+    ev = [Evidence(message_id="msg_29", speaker="현우", text="3:2로 연사 초빙이 앞서네요.")]
+    assert missing_numbers("3:2로 연사 초빙이 앞섬", ev) == []
+    r = await NLIVerifier(scorer(0.9)).verify("summary", "의견 3개 중 2개가 일치해요", EV)
+    assert r.passed
+
+
+async def test_nli_without_evidence_fails():
+    r = await NLIVerifier(scorer(0.99)).verify("structure", "x", [])
+    assert (r.passed, r.reason) == (False, "근거 없음")
+
+
+def test_premise_lists_speaker_and_text():
+    ev = [*EV, Evidence(message_id="msg_38", speaker="다은", text="굿굿")]
+    assert premise_of(ev) == "현우: 연사 리스트는 오늘 밤까지 제가 뽑아볼게요.\n다은: 굿굿"
+
+
+def test_build_verifier_falls_back_when_model_cannot_load():
+    assert isinstance(build_verifier("pass", "x", 0.5), PassThroughVerifier)
+    assert isinstance(build_verifier("nli", "없는-모델/이름", 0.5), PassThroughVerifier)  # 불러오기 실패

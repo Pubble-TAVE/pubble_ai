@@ -18,6 +18,7 @@ from app.services.facilitate import Facilitator
 from app.services.process import Processor
 from app.services.reaction import ReactionClassifier
 from app.services.relate import Relater
+from app.services.verifier import build_verifier
 from app.services.writer import Writer
 
 
@@ -29,6 +30,7 @@ async def lifespan(app: FastAPI):
         app.state.writer = Writer(
             primary, fallback, max_retries=s.max_retries, verify_timeout=s.verify_timeout,
             conclusion_client=claude,
+            verifier=build_verifier(s.verifier, s.verify_model, s.verify_threshold, s.verify_check_numbers),
         )
         app.state.processor = Processor(
             app.state.writer,
