@@ -17,6 +17,7 @@ from app.services import prompts
 from app.services.teacher_guides import teacher_system
 from pipeline.clients import ClaudeCaller, UsageLog
 from pipeline.cost import report
+from pipeline.generate import vote_result
 from pipeline.label import _evidence_ids, to_messages
 from dotenv import load_dotenv
 
@@ -52,7 +53,7 @@ async def one(f: Path, claude, log, sem):
         board = BoardResponse.model_validate(board_json)
         ev = _evidence_ids(board_json)
         user = prompts.conclusion(order["agenda"], members, board, [m for m in msgs if m.id in ev],
-                                  msgs[-1].sent_at.date(), [])
+                                  msgs[-1].sent_at.date(), [], vote_result(dialog))
         raw = await claude.call("conclusion", teacher_system(prompts.SYSTEM, "conclusion"), user, log)
         try:
             got = fmt(json.loads(raw), names)

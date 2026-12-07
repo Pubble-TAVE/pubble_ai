@@ -222,3 +222,26 @@ def test_ending_mismatch():
     assert generate.ending_mismatch(dialog, json.dumps({"decision": {"text": "B안으로 결정"}})) == "의도한 결정 없음 / 결론 B안으로 결정"
     assert generate.ending_mismatch(dialog, json.dumps({"decision": None})) is None
     assert generate.ending_mismatch(dialog, "깨진 JSON") is None
+
+
+def test_vote_orders_and_check():
+    orders = make_orders(40, seed=3)
+    assert any(o["vote"] for o in orders) and all(not o["vote"] for o in orders if o["form"] != "선택")
+    assert "투표: 이 대화에는 투표가 나온다" in generate.prompt(next(o for o in orders if o["vote"]))
+    order = {**ORDER, "vote": True}
+    ok = {"options": ["A", "B"], "opened_after": "msg_1", "closed_after": "msg_2", "result": {"A": 2, "B": 1}}
+    assert generate.check_vote(order, {"vote": ok}, {"msg_1", "msg_2"}) == []
+    assert generate.vote_result({"vote": ok}) == {"A": 2, "B": 1}
+    bad = {**ok, "closed_after": "msg_9", "result": {"A": 3, "C": 1}}
+    problems = generate.check_vote(order, {"vote": bad}, {"msg_1", "msg_2"})
+    assert any("없는 메시지 msg_9" in p for p in problems) and any("선택지 밖" in p for p in problems)
+    assert any("팀원 수보다" in p for p in problems)
+    assert generate.check_vote(order, {}, set()) == ["vote 없음 또는 선택지 2개 미만"]
+    assert generate.vote_result({"vote": {**ok, "closed_after": None}}) is None  # 안 끝난 투표
+
+
+def test_label_rules_match_reaction_guide_on_named_option():
+    """어느 안인지 이름을 말한 동의: 데이터 라벨 규칙과 반응 분류 프롬프트가 같은 기준."""
+    from app.services.reaction import GUIDE
+    for s in ("여러 안 중 어느 안인지 이름을 말하면 짧아도 내용 있음", "앞 메시지에 안이 하나뿐이면 이름을 말해도 동의/반대"):
+        assert s in generate.LABEL_RULES and s in GUIDE

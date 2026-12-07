@@ -31,6 +31,8 @@ LABEL_RULES = """메시지마다 붙일 라벨:
   - 실제로 할 일을 시키는 말은 내용 있음 ("누가 자료 좀 찾아봐 주세요")
   - 결정이나 정리를 선언하는 말(어떤 안으로 하자고 못박는 말)은 짧아도 내용 있음
   - 안건 내용 없이 흐름만 말하면 잡담 (결론이 안 난다는 한탄, 다음에 이어서 하자는 말, 확인해 달라는 진행 발언)
+  - 여러 안 중 어느 안인지 이름을 말하면 짧아도 내용 있음 ("1번이 좋네요", "B안 한 표", "그럼 그걸로 가죠"처럼 안을 콕 집음).
+    앞 메시지에 안이 하나뿐이면 이름을 말해도 동의/반대
   - 반대에 이유가 붙으면 짧아도 내용 있음 (왜 안 되는지, 무엇이 걱정인지가 있으면). 이유 없이 거절만 하면 반대
 - reply_to: 동의, 반대, 확인이면 대상 메시지 ID. 답장 기능을 안 썼어도 대상이 짐작되면 그 ID를 쓴다 (대부분 바로 앞이나 몇 개 앞의 메시지).
   null은 앞 메시지 여러 개 중 어디에 대한 건지 정말 모를 때만 (드물게). 대상 메시지에 포인트가 여러 개여도 그 메시지 ID
@@ -64,6 +66,15 @@ outcome은 실제로 쓴 대화 내용 그대로 적는다:
 EXAMPLES = ["그러게요 양이 많네요", "맞아요 조절이 필요해 보여요", "준비 기간이 너무 짧아요", "또 기능 추가요?"]
 
 
+VOTE = """- 투표: 이 대화에는 투표가 나온다. 선택지가 2개 이상 나오고 한동안 새 선택지가 없으면 Pubble이 투표를 제안하고,
+  누군가 [투표 열기]를 눌러 투표가 열린다 (Pubble 메시지와 시스템 메시지는 messages에 넣지 않는다. 팀원만 말한다).
+  팀원은 "투표 열렸네요", "저는 2번 찍었어요"처럼 자연스럽게 언급한다. 1인 1표, 결과는 마감 뒤에 공개.
+  결과는 plan과 맞춘다: 결론이 나는 결말이면 한 선택지가 이김. "결론 없이 끝남"이면 동점이거나 대화가 끝날 때까지 마감되지 않음.
+  출력에 "vote"를 넣는다: {"options": ["선택지", ...], "opened_after": "투표가 열린 직전 메시지 ID",
+  "closed_after": "마감 직전 메시지 ID 또는 null(안 끝남)", "result": {"선택지": 표 수} 또는 null(안 끝남)}
+  표 수 합은 팀원 수 이하."""
+
+
 def prompt(order: dict) -> str:
     members = "\n".join(f"- {m['id']} {m['name']}: {m['persona']}" for m in order["members"])
     situations = "\n".join(f"- {s}" for s in order["situations"])
@@ -80,7 +91,7 @@ def prompt(order: dict) -> str:
 - 답장 기능 사용: 메시지의 약 {order['reply_ratio']}%만 (나머지는 답장 없이 보냄. 실제 사용자는 답장을 자주 안 씀)
 - 익명 메시지, Pubble을 부르는 메시지("@Pubble")는 넣지 않는다 (MVP에 없는 기능)
 - 결말: {order['ending']}
-
+{VOTE if order.get("vote") else ""}
 {LABEL_RULES}
 
 {OUTPUT}"""
@@ -221,6 +232,7 @@ def check(order: dict, dialog: dict) -> list[str]:
         if own and f"{own}님" in (m.get("text") or ""):
             problems.append(f"{m.get('id')}: {own}이(가) 자기 이름을 {own}님으로 부름")
         seen.add(m.get("id"))
+    problems += check_vote(order, dialog, seen)
     s = stats(dialog)
     n_reply = s["동의"] + s["반대"] + s["확인"]
     if n_reply >= 5 and s["대상 없음"] > n_reply * 0.3:
@@ -228,6 +240,34 @@ def check(order: dict, dialog: dict) -> list[str]:
     if too_short(order, dialog) or len(msgs) > order["n_messages"] + 15:
         problems.append(f"메시지 수 {len(msgs)} (주문 {order['n_messages']})")
     return problems
+
+
+def check_vote(order: dict, dialog: dict, ids: set) -> list[str]:
+    """투표가 주문된 대화: vote 형식, 메시지 ID, 결과 선택지, 표 수."""
+    if not order.get("vote"):
+        return ["주문에 없는 vote"] if dialog.get("vote") else []
+    v = dialog.get("vote")
+    if not isinstance(v, dict) or len(v.get("options") or []) < 2:
+        return ["vote 없음 또는 선택지 2개 미만"]
+    problems = []
+    for k in ("opened_after", "closed_after"):
+        if v.get(k) is not None and v[k] not in ids:
+            problems.append(f"vote {k}가 없는 메시지 {v[k]}")
+    if v.get("opened_after") is None:
+        problems.append("vote opened_after 없음")
+    result = v.get("result")
+    if result is not None:
+        if set(result) - set(v["options"]):
+            problems.append(f"vote 결과에 선택지 밖 항목 {sorted(set(result) - set(v['options']))}")
+        if sum(result.values()) > len(order["members"]):
+            problems.append(f"vote 표 수 {sum(result.values())}가 팀원 수보다 많음")
+    return problems
+
+
+def vote_result(dialog: dict) -> dict | None:
+    """마감된 투표 결과 (결론에 넣는 값). 안 끝났으면 None."""
+    v = dialog.get("vote") or {}
+    return v.get("result") if v.get("closed_after") and v.get("result") else None
 
 
 def ending_mismatch(dialog: dict, conclusion_raw: str | None) -> str | None:

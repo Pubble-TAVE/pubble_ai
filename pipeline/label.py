@@ -15,6 +15,7 @@ from app.services import prompts
 from app.services.dates import resolve_due
 from app.services.teacher_guides import teacher_system
 from pipeline.clients import UsageLog
+from pipeline.generate import vote_result
 
 TYPES = {"제안", "의견", "질문", "요청", "정보", "할 일"}
 STANCES = {"찬성", "반대", "조건부", "없음"}
@@ -134,7 +135,8 @@ async def label_dialog(order: dict, dialog: dict, claude, log: UsageLog, recent_
     # 4. 결론 (서비스에서도 항상 Claude로 부르는 단계. 대화 끝 현황판 기준으로 비용, 결과 확인용)
     ev_ids = _evidence_ids(board.model_dump(mode="json"))
     ev_msgs = [m for m in msgs if m.id in ev_ids]
-    conclusion_user = prompts.conclusion(order["agenda"], members, board, ev_msgs, msgs[-1].sent_at.date(), [])
+    conclusion_user = prompts.conclusion(order["agenda"], members, board, ev_msgs, msgs[-1].sent_at.date(), [],
+                                         vote_result(dialog))
     conclusion_raw = await claude.call("conclusion", teacher_system(prompts.SYSTEM, "conclusion"), conclusion_user, log)
 
     return {"structure": structure, "clusters": clusters, "cluster_user": cluster_user, "summaries": summaries,
