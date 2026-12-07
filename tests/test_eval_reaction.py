@@ -72,6 +72,16 @@ def test_load_dialogs_reads_pipeline_files(tmp_path):
     assert [d["id"] for d in load_dialogs(tmp_path)] == ["dlg_0001"]
 
 
+def test_load_dialogs_skips_dropped_dialogs(tmp_path):
+    kept = {"order": {"members": DIALOG["members"]}, "dialog": {"messages": DIALOG["messages"]},
+            "problems": [], "labels": {}}
+    dropped = {"order": {"members": DIALOG["members"]}, "dialog": {"messages": DIALOG["messages"]},
+               "problems": ["msg_3: 대상 없음"]}  # 형식 검사에 걸려 버린 대화 (라벨 없음)
+    (tmp_path / "dlg_0001.json").write_text(json.dumps(kept, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "dlg_0002.json").write_text(json.dumps(dropped, ensure_ascii=False), encoding="utf-8")
+    assert [d["id"] for d in load_dialogs(tmp_path)] == ["dlg_0001"]
+
+
 def test_report_shows_counts_matrix_and_examples():
     preds = gold_preds(DIALOG)
     preds[("dlg_0001", "msg_4")]["reaction"] = "확인"

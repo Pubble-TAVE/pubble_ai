@@ -27,10 +27,12 @@ RECENT_N = 5  # /process-message가 보내는 최근 메시지 수 (3~5개)
 # ---------------------------------------------------------------- 데이터
 
 def load_dialogs(folder: Path) -> list[dict]:
-    """dlg_*.json에서 대화를 읽는다. 생성 문제가 있는 대화도 읽는다 (메시지 라벨은 있음)."""
+    """dlg_*.json에서 대화를 읽는다. 형식 검사에 걸려 버린 대화(problems가 있음)는 뺀다."""
     out = []
     for f in sorted(folder.glob("dlg_*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))
+        if d.get("problems"):  # make_dialogs가 버린 대화도 저장함 (라벨 없음)
+            continue
         if d.get("dialog", {}).get("messages"):
             out.append({"id": f.stem, "members": d["order"]["members"], "messages": d["dialog"]["messages"]})
     return out
