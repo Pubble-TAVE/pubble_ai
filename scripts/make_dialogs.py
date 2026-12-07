@@ -20,6 +20,9 @@ from pipeline.clients import ClaudeCaller, GeminiCaller, UsageLog
 from pipeline.cost import report
 from pipeline.label import label_dialog
 from pipeline.orders import make_orders
+from dotenv import load_dotenv
+
+load_dotenv()  # 프로젝트 폴더의 .env를 읽음. 이미 set으로 넣은 값이 있으면 그게 우선
 
 
 async def one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageLog, sem: asyncio.Semaphore):
@@ -51,10 +54,14 @@ async def _one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageL
                     dialog = generate.merge(dialog, generate.parse(more_raw))
                 except json.JSONDecodeError:
                     break
+        dialog = generate.tidy(order, dialog)
         problems = generate.check(order, dialog)
         (out / f"{order['id']}.json").write_text(json.dumps(  # 라벨 전에 대화부터 저장 (라벨이 실패해도 --reuse 가능)
             {"order": order, "dialog": dialog, "problems": problems}, ensure_ascii=False, indent=1), encoding="utf-8")
-        labels = await label_dialog(order, dialog, claude, log) if dialog.get("messages") else {}
+        if problems:  # 형식 검사에 걸린 대화는 학습에 안 쓰므로 라벨 비용을 쓰지 않음
+            print(f"{order['id']}: 버림 (생성 문제 {len(problems)}: {problems[0]})")
+            return
+        labels = await label_dialog(order, dialog, claude, log)
         bad = sum(1 for e in labels.get("structure", {}).values() if e["problems"])
         bad_cluster = len(labels.get("clusters", {}).get("problems", []))
         (out / f"{order['id']}.json").write_text(json.dumps(

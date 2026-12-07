@@ -125,3 +125,28 @@ def test_check_reply_must_point_backward_and_match():
     assert any("msg_3: 답장(msg_1)인데 reply_to가 None" in p for p in problems)
     assert not any(p.startswith("msg_2") for p in problems)
     assert generate.stats({"messages": msgs}) == {"동의": 2, "반대": 0, "확인": 0, "답장": 2, "대상 없음": 1}
+
+
+def test_tidy_fixes_reaction_and_trims_replies():
+    order = {"id": "dlg_x", "reply_ratio": 25}
+    msgs = [{"id": f"msg_{i}", "reaction": "동의", "reply_to": "msg_0", "user_reply_to": "msg_0"} for i in range(1, 9)]
+    msgs[0] = {"id": "msg_1", "reaction": "질문", "reply_to": "msg_0", "user_reply_to": None}
+    out = generate.tidy(order, {"messages": msgs})["messages"]
+    assert out[0]["reaction"] == "내용 있음" and out[0]["reply_to"] is None
+    assert sum(1 for m in out if m["user_reply_to"]) == 2  # 8개 중 25%
+    assert all(m["reply_to"] == "msg_0" for m in out[1:])  # 정답 대상은 그대로
+    assert generate.tidy(order, {"messages": msgs}) == generate.tidy(order, {"messages": msgs})  # 다시 돌려도 같음
+
+
+def test_check_flags_too_many_unknown_targets():
+    msgs = [{"id": "msg_1", "speaker": "u1", "reaction": "내용 있음", "reply_to": None, "user_reply_to": None}]
+    msgs += [{"id": f"msg_{i}", "speaker": "u2", "reaction": "동의", "reply_to": None if i % 2 else "msg_1",
+              "user_reply_to": None} for i in range(2, 12)]
+    assert any("대상 없음이 너무 많음" in p for p in generate.check(ORDER, {"messages": msgs}))
+
+
+def test_check_points_owner_must_be_one_member():
+    from pipeline.label import check_points
+    p = {"text": "PPT 디자인", "type": "할 일", "stance": "없음", "owner": "u1, u3", "evidence": ["msg_1"]}
+    assert any("owner가 팀원 ID 하나가 아님" in x for x in check_points([p], {"msg_1"}, set(), {"u1", "u3"}))
+    assert check_points([{**p, "owner": "u1"}], {"msg_1"}, set(), {"u1", "u3"}) == []
