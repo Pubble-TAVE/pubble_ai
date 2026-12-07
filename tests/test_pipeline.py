@@ -157,3 +157,43 @@ def test_label_rules_match_reaction_guide_on_addons():
     from pipeline.generate import LABEL_RULES
     for s in ("새 이유나 새 안이 있으면 내용 있음", "맞아요 조절이 필요해 보여요"):
         assert s in LABEL_RULES
+
+
+def test_tidy_follows_reaction_chains():
+    order = {"id": "dlg_x", "reply_ratio": 100}
+    r = lambda i, reaction, to, user=None: {"id": f"msg_{i}", "reaction": reaction, "reply_to": to, "user_reply_to": user}
+    msgs = [r(1, "내용 있음", None), r(2, "동의", "msg_1"), r(3, "동의", "msg_2"), r(4, "동의", "msg_3"),
+            r(5, "반대", "msg_1"), r(6, "동의", "msg_5"),           # "ㄴㄴ"에 "ㅇㅋ" → 그대로
+            r(7, "잡담", None), r(8, "확인", "msg_7"),              # "고생하셨어요"에 "고생하셨습니다" → 잡담
+            r(9, "동의", "msg_2", user="msg_2")]                   # 답장으로 반응을 직접 고름 → 그대로
+    out = {m["id"]: m for m in generate.tidy(order, {"messages": msgs})["messages"]}
+    assert out["msg_3"]["reply_to"] == "msg_1" and out["msg_4"]["reply_to"] == "msg_1"
+    assert out["msg_6"]["reaction"] == "동의" and out["msg_6"]["reply_to"] == "msg_5"  # 반대는 따라가지 않음
+    assert out["msg_8"]["reaction"] == "잡담" and out["msg_8"]["reply_to"] is None
+    assert out["msg_9"]["reply_to"] == "msg_2"
+
+
+def test_check_flags_speaker_calling_self():
+    msgs = [{"id": "msg_1", "speaker": "u1", "text": "다은님은 A안이시군요. 지민님은요?", "reaction": "내용 있음",
+             "reply_to": None, "user_reply_to": None}]
+    assert any("자기 이름을 지민님으로" in p for p in generate.check(ORDER, {"messages": msgs}))
+
+
+async def test_cluster_retries_broken_json():
+    class Broken(FakeClaude):
+        n = 0
+
+        async def call(self, step, system, user, log):
+            if step == "cluster":
+                Broken.n += 1
+                if Broken.n == 1:
+                    return '{"clusters": [{id: c1}]}'
+                return json.dumps({"clusters": [{"id": "c1", "points": [{"id": "msg_2-1", "relation": "같음"}]}]})
+            if step == "structure" and "[msg_2]" in user.split("새 메시지:")[1]:
+                return json.dumps({"points": [{"text": "시안은 금요일이 좋음", "type": "의견", "stance": "찬성",
+                                               "target": "시안", "evidence": ["msg_2"]}]})
+            return await super().call(step, system, user, log)
+
+    labels = await label_dialog(ORDER, DIALOG, Broken(), UsageLog())
+    assert Broken.n == 2 and labels["clusters"]["problems"] == []
+    assert labels["clusters"]["clusters"][0]["points"][0]["id"] == "msg_2-1"

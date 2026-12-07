@@ -26,7 +26,9 @@ CLUSTER_SYSTEM = prompts.SYSTEM + """
 - 같은 말(다른 표현 포함)을 한 포인트끼리 묶는다. 묶음마다 기준이 되는 안이 있고, 각 포인트는 그 안에 같음 / 반대.
   예: "놓친 내용 요약 빼기"(찬성)와 "놓친 내용 요약 빼기"(반대)는 같은 묶음, 관계는 같음 / 반대.
 - 조건부는 같음으로 묶는다 (반대가 아님).
-- 혼자인 포인트도 자기 묶음 하나로 둔다.
+- 같은 안에 찬성하는 의견은 이유나 표현이 달라도 그 안의 묶음에 같음으로 넣는다.
+  예: "B안 선택", "B안이 더 깔끔함", "B안 가독성이 유입에 도움"은 한 묶음. "4B 모델 유지"와 "큰 쪽으로 가기"도 한 묶음.
+- 묶기 전에 target이 같거나 비슷한 포인트끼리 먼저 비교한다. 혼자인 포인트는 정말 다른 안이나 다른 사실일 때만 자기 묶음 하나로 둔다.
 - 안건과 관계없는 포인트는 off_topic.
 - 질문, 요청, 할 일은 묶지 않는다 (입력에 없음).
 - 같은 일의 진행 상황이 바뀐 정보("보고서 마무리 중" → "보고서 다 됐음")는 같은 묶음에 넣지 않는다. 각자 따로 둔다 (같음으로 묶으면 옛 상태가 대표로 보임).
@@ -109,8 +111,14 @@ async def label_dialog(order: dict, dialog: dict, claude, log: UsageLog, recent_
         f"{'익명' if p['anonymous'] else names.get(p['speaker'])})" for p in claims
     ) or "(없음)"
     cluster_user = f"[task] cluster\n안건: {order['agenda']}\n포인트:\n{lines}\n\n같은 말끼리 묶는다."
-    clusters_raw = await claude.call("cluster", CLUSTER_SYSTEM, cluster_user, log) if claims else '{"clusters": []}'
+    clusters_raw = '{"clusters": []}'
+    for _ in range(2 if claims else 0):  # JSON이 깨지면 한 번 더 (깨진 채로 두면 묶음이 통째로 비어 현황판이 틀어짐)
+        clusters_raw = await claude.call("cluster", CLUSTER_SYSTEM, cluster_user, log)
+        clusters = check_clusters(clusters_raw, {p["id"] for p in claims})
+        if not any(x.startswith("JSON 문제") for x in clusters["problems"]):
+            break
     clusters = check_clusters(clusters_raw, {p["id"] for p in claims})
+    clusters["raw"] = clusters_raw
 
     # 3. 시점별 상황 요약 (현황판은 코드로 계산)
     summaries = []

@@ -30,7 +30,8 @@ def fmt(outcome: dict | None, names: dict) -> str:
     lines = [f"- 결론: {d['text'] if d else '(합의 없음)'}"]
     for t in outcome.get("todos") or []:
         due = t.get("due_text") or t.get("due") or "마감 없음"
-        lines.append(f"- 할 일: {t.get('task')} / {names.get(t.get('owner_id'), t.get('owner_id'))} / {due}")
+        owner = t.get("owner_id") or t.get("owner")  # 결론은 owner_id, 생성 결과(의도한 결말)는 owner
+        lines.append(f"- 할 일: {t.get('task')} / {names.get(owner, owner)} / {due}")
     for o in outcome.get("open_issues") or []:
         lines.append(f"- 미결: {o['text']}")
     for f in outcome.get("flow") or []:

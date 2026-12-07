@@ -12,6 +12,7 @@ SYSTEM = """너는 한국 대학생, 직장인 팀의 채팅방 대화를 그대
 - AI로 정리한 긴 글은 AI가 쓴 티가 나게 쓴다 (번호 목록, 소제목, "정리해봤어요!" 같은 시작).
 - 주문서의 인원, 메시지 수, 길이 비율, 넣을 상황, 결말을 반드시 지킨다.
 - 사람마다 성격(persona)대로 말한다.
+- 자기 자신을 "OO님"으로 부르지 않는다. "OO님"은 다른 사람을 부를 때만 쓴다 (speaker와 같은 이름에 님을 붙이지 않음).
 - 메시지 시간은 opened_at부터 days 안에서, 몇 분~몇 시간 간격으로 흐른다.
 - 반드시 지정된 JSON 하나만 출력한다."""
 
@@ -27,8 +28,14 @@ LABEL_RULES = """메시지마다 붙일 라벨:
   - "~하시나요?", "~될까요?", "누가 하죠?" 같은 질문은 짧아도 내용 있음
   - 입장이 들어 있으면 짧아도 내용 있음 ("ㅋㅋ 또 기능 추가요?")
   - 실제로 할 일을 시키는 말은 내용 있음 ("누가 자료 좀 찾아봐 주세요")
+  - 결정이나 정리를 선언하는 말은 짧아도 내용 있음 ("그럼 일단 이틀 미루는 걸로 하고", "B안으로 확정할게요")
+  - 안건 내용 없이 흐름만 말하면 잡담 ("진짜 결론이 안 나네요", "오늘은 여기까지 하고 내일 다시 얘기해요",
+    "다들 안건 확인 부탁드려요", "아.. 늦어지네요")
 - reply_to: 동의, 반대, 확인이면 대상 메시지 ID. 답장 기능을 안 썼어도 대상이 짐작되면 그 ID를 쓴다 (대부분 바로 앞이나 몇 개 앞의 메시지).
   null은 앞 메시지 여러 개 중 어디에 대한 건지 정말 모를 때만 (드물게). 대상 메시지에 포인트가 여러 개여도 그 메시지 ID
+  - 대상은 내용 있음 메시지다. 앞 사람의 "ㅇㅋ", "넵"에 이어 "저도요"를 달면 그 반응이 아니라 그 반응이 가리킨 원래 메시지
+  - 잡담(인사, 농담, "고생하셨어요")에 맞장구치는 말은 동의·확인이 아니라 잡담
+  - 남의 반대에 동조하면("ㄴㄴ"에 "ㅇㅋ") reaction 반대, reply_to는 그 반대가 가리킨 원래 메시지
 - user_reply_to: 답장 기능을 쓴 메시지만 대상 메시지 ID, 아니면 null. 동의, 반대, 확인이고 user_reply_to가 있으면 reply_to도 같은 값"""
 
 OUTPUT = """출력 형식:
@@ -39,7 +46,12 @@ OUTPUT = """출력 형식:
  "outcome": {"decision": {"text": "...", "evidence": ["msg_id"]} 또는 null,
              "todos": [{"task": "...", "owner": "u1", "due_text": "...", "evidence": ["msg_id"]}],
              "open_issues": [{"text": "...", "evidence": ["msg_id"]}]}}
-메시지 ID는 msg_1부터 순서대로. speaker는 팀원 id."""
+메시지 ID는 msg_1부터 순서대로. speaker는 팀원 id.
+outcome은 실제로 쓴 대화 내용 그대로 적는다 (주문서 결말이 아니라 대화 기준. 둘이 어긋나면 대화를 결말에 맞게 쓴다):
+- decision: 대화 안에서 여러 명이 동의한 결정이 있으면 반드시 적고, 없을 때만 null
+  - 결말 "결론 없이 끝남"이면 대화에서 어떤 안도 합의되지 않게 쓴다
+  - 결말 "미결 사항이 남음"이면 결정은 있어도 되고, 정하지 못한 것이 open_issues에 남는다
+- todos: 대화에서 누가 맡겠다고 한 일. due_text는 대화에 나온 마감 표현 그대로 ("금요일까지"), 대화에 없으면 null"""
 
 
 def prompt(order: dict) -> str:
@@ -108,6 +120,7 @@ def too_short(order: dict, dialog: dict) -> bool:
 REPLY_REACTIONS = {"동의", "반대", "확인"}
 
 
+FOLLOW = {"동의", "확인"}  # 반대는 따라가지 않음 ("ㄴㄴ"에 "ㅇㅋ"를 원래 안에 붙이면 뜻이 뒤집힘)
 CONTENT_LIKE = {"질문", "요청", "제안", "의견", "정보", "할 일"}  # Gemini가 가끔 reaction에 넣는 포인트 유형
 
 
@@ -115,8 +128,13 @@ def tidy(order: dict, dialog: dict) -> dict:
     """생성 결과를 라벨 전에 정리한다 (라벨이 틀리지 않는 범위에서만).
     - reaction에 질문·요청 같은 포인트 유형을 넣었으면 '내용 있음'으로
     - 내용 있음, 잡담은 reply_to를 비움 (reply_to는 동의·반대·확인일 때만)
+    - 반응이 다른 반응을 가리키면(ㅇㅋ → ㅇㅋ) 따라가서 원래 내용 메시지로 바꿈. 답장 기능을 안 쓴 경우만
+      (생성 LLM이 짐작한 대상이라서. 답장으로 반응 메시지를 직접 고른 건 실제 입력 그대로 둠).
+      반대 메시지는 따라가지 않음 (거기에 단 반응은 뜻이 뒤집히고, 생성 LLM이 내용 있는 반대를 반대로 붙인 경우가 많음).
+      따라간 끝이 잡담이면 그 반응도 잡담 ("고생하셨습니다" → "ㅇㅋ")
     - 답장(user_reply_to)이 주문서 비율보다 많으면 넘는 만큼 user_reply_to만 지움.
       reply_to(정답 대상)는 그대로라 '답장 기능을 안 쓴 메시지'가 될 뿐 라벨은 맞음
+      (답장 줄이기를 먼저 해야 지운 답장의 대상도 아래 반응 따라가기에 들어감)
     """
     msgs = [dict(m) for m in dialog.get("messages") or []]
     for m in msgs:
@@ -129,6 +147,17 @@ def tidy(order: dict, dialog: dict) -> dict:
     if len(replied) > limit:
         for i in random.Random(order["id"]).sample(replied, len(replied) - limit):
             msgs[i]["user_reply_to"] = None
+    by_id = {m.get("id"): m for m in msgs}
+    for m in msgs:
+        if m.get("reaction") not in REPLY_REACTIONS or m.get("user_reply_to"):
+            continue
+        target, seen = by_id.get(m.get("reply_to")), {m.get("id")}
+        while target is not None and target.get("reaction") in FOLLOW and target.get("id") not in seen:
+            seen.add(target.get("id"))
+            m["reply_to"] = target.get("reply_to")
+            target = by_id.get(m["reply_to"])
+        if target is not None and target.get("reaction") == "잡담":
+            m["reaction"], m["reply_to"] = "잡담", None
     return {**dialog, "messages": msgs}
 
 
@@ -153,6 +182,7 @@ def check(order: dict, dialog: dict) -> list[str]:
     if len(set(ids)) != len(ids):
         problems.append("메시지 ID 중복")
     members = {m["id"] for m in order["members"]}
+    names = {m["id"]: m.get("name") for m in order["members"]}
     reactions = {"내용 있음", "동의", "반대", "확인", "잡담"}
     seen: set = set()  # 지금 메시지보다 앞에 있는 메시지 ID
     for m in msgs:
@@ -166,6 +196,9 @@ def check(order: dict, dialog: dict) -> list[str]:
                 problems.append(f"{m.get('id')}: {k}가 {where} 메시지 {m.get(k)}")
         if m.get("reaction") in REPLY_REACTIONS and m.get("user_reply_to") and m.get("reply_to") != m["user_reply_to"]:
             problems.append(f"{m.get('id')}: 답장({m['user_reply_to']})인데 reply_to가 {m.get('reply_to')}")
+        own = names.get(m.get("speaker"))
+        if own and f"{own}님" in (m.get("text") or ""):
+            problems.append(f"{m.get('id')}: {own}이(가) 자기 이름을 {own}님으로 부름")
         seen.add(m.get("id"))
     s = stats(dialog)
     n_reply = s["동의"] + s["반대"] + s["확인"]
