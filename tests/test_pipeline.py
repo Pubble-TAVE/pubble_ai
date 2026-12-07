@@ -150,3 +150,10 @@ def test_check_points_owner_must_be_one_member():
     p = {"text": "PPT 디자인", "type": "할 일", "stance": "없음", "owner": "u1, u3", "evidence": ["msg_1"]}
     assert any("owner가 팀원 ID 하나가 아님" in x for x in check_points([p], {"msg_1"}, set(), {"u1", "u3"}))
     assert check_points([{**p, "owner": "u1"}], {"msg_1"}, set(), {"u1", "u3"}) == []
+
+
+def test_label_rules_match_reaction_guide_on_addons():
+    """동의, 반대에 말이 덧붙은 경우: 데이터 라벨 규칙은 반응 분류 프롬프트(app/services/reaction.py GUIDE)와 같은 기준이어야 평가가 맞음."""
+    from pipeline.generate import LABEL_RULES
+    for s in ("새 이유나 새 안이 있으면 내용 있음", "맞아요 조절이 필요해 보여요"):
+        assert s in LABEL_RULES
