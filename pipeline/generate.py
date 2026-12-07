@@ -41,14 +41,15 @@ LABEL_RULES = """메시지마다 붙일 라벨:
 
 OUTPUT = """출력 형식:
 {"plan": {"decided": ["대화 끝까지 팀이 합의하는 것"], "undecided": ["끝까지 정하지 못하는 것"]},
- "messages": [{"id": "msg_1", "speaker": "u1", "time": "YYYY-MM-DDTHH:MM", "text": "...",
+ "messages": [{"id": "msg_1", "speaker": "u1", "name": "지민", "time": "YYYY-MM-DDTHH:MM", "text": "...",
                "reaction": "내용 있음", "reply_to": null, "user_reply_to": null}],
  "intended_points": [{"speaker": "u1", "point": "의도한 주장 한 줄", "message_ids": ["msg_1"]}],
  "stages": [{"from": "msg_1", "to": "msg_12", "stage": "의견 수집 / 정리 중 / 교착 / 수렴 / 결론 준비 / 이탈 중 하나"}],
  "outcome": {"decision": {"text": "...", "evidence": ["msg_id"]} 또는 null,
              "todos": [{"task": "...", "owner": "u1", "due_text": "...", "evidence": ["msg_id"]}],
              "open_issues": [{"text": "...", "evidence": ["msg_id"]}]}}
-메시지 ID는 msg_1부터 순서대로. speaker는 팀원 id.
+메시지 ID는 msg_1부터 순서대로. speaker는 팀원 id, name은 그 팀원의 이름 (text를 쓰기 전에 누가 말하는지 확인용).
+text 안에서 "OO님"으로 부르는 사람은 name과 다른 사람이어야 한다.
 plan을 맨 먼저 쓴다: 주문서 결말에 맞게 무엇이 합의되고 무엇이 안 되는지 정한다. 메시지와 outcome은 plan대로 쓴다.
 - 결말 "결론과 할 일까지": decided에 안건의 결론이 있고, 할 일을 맡는 사람이 있다
 - 결말 "미결 사항이 남음": decided는 일부만, undecided가 남는다
@@ -215,6 +216,8 @@ def check(order: dict, dialog: dict) -> list[str]:
         if copied:
             problems.append(f"{m.get('id')}: 프롬프트 예시 문장을 그대로 씀 ({copied[0]})")
         own = names.get(m.get("speaker"))
+        if m.get("name") and own and m["name"] != own:
+            problems.append(f"{m.get('id')}: name {m['name']}이 speaker {m.get('speaker')}({own})와 다름")
         if own and f"{own}님" in (m.get("text") or ""):
             problems.append(f"{m.get('id')}: {own}이(가) 자기 이름을 {own}님으로 부름")
         seen.add(m.get("id"))
