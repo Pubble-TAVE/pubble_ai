@@ -196,3 +196,25 @@ def test_prompts_show_names_not_member_ids(client, llm):
     write("summary", {**summary_body(), "board": board, "members": MEMBERS})
     assert "c1: MVP 범위 줄이기 (지민, 하준)" in llm.calls[0]
     assert "담당 서연" in llm.calls[0] and "u2" not in llm.calls[0]
+
+
+async def test_conclusion_uses_closed_vote_result():
+    """마감된 투표 결과가 프롬프트에 들어가고, 결정의 근거로 "vote"를 쓸 수 있음."""
+    from app.schemas.write import ConclusionRequest
+    claude = FakeLLM(Source.api)
+    claude.queue("conclusion", {"decision": {"text": "링크업으로 결정", "evidence": ["vote"]}, "todos": [],
+                                "open_issues": [], "flow": []})
+    body = {**conclusion_body(), "vote_result": {"잇다": 1, "링크업": 4}}
+    r = await Writer(claude, claude, conclusion_client=claude).conclusion(ConclusionRequest(**body))
+    assert "[vote] 링크업 4표, 잇다 1표" in claude.calls[0]
+    assert r.draft.decision.text == "링크업으로 결정" and r.draft.decision.evidence == ["vote"]
+
+
+async def test_conclusion_without_vote_drops_vote_evidence():
+    from app.schemas.write import ConclusionRequest
+    claude = FakeLLM(Source.api)
+    claude.queue("conclusion", {"decision": {"text": "링크업으로 결정", "evidence": ["vote"]}, "todos": [],
+                                "open_issues": [], "flow": []})
+    r = await Writer(claude, claude, conclusion_client=claude).conclusion(ConclusionRequest(**conclusion_body()))
+    assert "마감된 투표 결과:\n(없음)" in claude.calls[0]
+    assert r.draft.decision is None  # 투표가 없는데 vote를 근거로 쓰면 버림

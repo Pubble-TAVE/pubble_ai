@@ -99,8 +99,20 @@ def summary(agenda: str, board: BoardResponse, members: list[Member] | None = No
 {{"sentences": [{{"text": "...", "evidence": ["항목 ID"]}}]}}"""
 
 
+VOTE_ID = "vote"  # 결론의 근거로 쓰는 투표 결과 ID (메시지 ID 자리에 씀)
+
+
+def vote_counts(result: dict[str, int]) -> str:
+    """표가 많은 순서로 "링크업 4표, 잇다 1표"."""
+    return ", ".join(f"{k} {v}표" for k, v in sorted(result.items(), key=lambda x: -x[1]))
+
+
+def fmt_vote(result: dict[str, int] | None) -> str:
+    return f"[{VOTE_ID}] {vote_counts(result)}" if result else "(없음)"
+
+
 def conclusion(agenda, members, board: BoardResponse, messages, base_date: date,
-               existing_todos: list[AssignedTodo]) -> str:
+               existing_todos: list[AssignedTodo], vote_result: dict[str, int] | None = None) -> str:
     existing = (
         "\n".join(f"- {t.id}: {t.task} (담당 {t.owner_id}, 마감 {t.due})" for t in existing_todos) or "(없음)"
     )
@@ -115,6 +127,8 @@ def conclusion(agenda, members, board: BoardResponse, messages, base_date: date,
 {existing}
 근거 메시지:
 {fmt_messages(messages, members)}
+마감된 투표 결과:
+{fmt_vote(vote_result)}
 
 쓸 것:
 - decision: 합의된 결론 한 문장. 합의가 없으면 null.
@@ -123,7 +137,7 @@ def conclusion(agenda, members, board: BoardResponse, messages, base_date: date,
   담당자가 없는 일은 todos가 아니라 open_issues에 쓴다.
 - open_issues: 정해지지 않은 것.
 - flow: 논의가 어떻게 흘러왔는지 3~5줄.
-evidence는 근거 메시지 ID.
+evidence는 근거 메시지 ID (투표 결과가 근거면 "{VOTE_ID}").
 출력 형식:
 {json.dumps({"decision": {"text": "...", "evidence": ["msg_id"]},
              "todos": [{"task": "...", "owner_id": "...", "due_text": "...", "due": "YYYY-MM-DD",

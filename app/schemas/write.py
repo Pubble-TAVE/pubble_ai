@@ -83,6 +83,7 @@ class ConclusionRequest(Scope):
     evidence_messages: list[Message] = Field(description="현황판 항목의 근거 메시지 (익명 포함)")
     base_date: date
     existing_todos: list[AssignedTodo] = []
+    vote_result: dict[str, int] | None = Field(None, description="마감된 투표의 선택지별 표 수 (투표가 없거나 안 끝났으면 null)")
 
 
 class ConclusionResponse(WriteMeta):

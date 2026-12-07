@@ -210,3 +210,14 @@ def test_vote_and_buttons_format():
 
 def test_app_has_route():
     assert "/process-message" in app.openapi()["paths"]
+
+
+def test_conclusion_gets_only_closed_vote(client, llm):
+    base, st = round_trip(llm)
+    state = st.model_dump(mode="json")
+    answer = {"decision": None, "todos": [], "open_issues": [], "flow": []}
+    for status, shown in (("open", False), ("closed", True)):
+        llm.queue("conclusion", answer)
+        vote = {"status": status, "result": {"범위 축소": 2, "그대로": 1}}
+        client.post("/write/conclusion", json={**base, "state": state, "vote": vote})
+        assert ("[vote] 범위 축소 2표, 그대로 1표" in llm.calls[-1]) is shown  # 열린 투표는 결과를 안 넣음
