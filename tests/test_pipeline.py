@@ -155,7 +155,7 @@ def test_check_points_owner_must_be_one_member():
 def test_label_rules_match_reaction_guide_on_addons():
     """동의, 반대에 말이 덧붙은 경우: 데이터 라벨 규칙은 반응 분류 프롬프트(app/services/reaction.py GUIDE)와 같은 기준이어야 평가가 맞음."""
     from pipeline.generate import LABEL_RULES
-    for s in ("새 이유나 새 안이 있으면 내용 있음", "맞아요 조절이 필요해 보여요"):
+    for s in ("새 이유나 새 안이 있으면 내용 있음", "앞 말을 반복하면 동의"):  # 예시 문장은 생성 프롬프트에 안 둠 (베낌)
         assert s in LABEL_RULES
 
 
