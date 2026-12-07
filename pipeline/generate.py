@@ -14,6 +14,7 @@ SYSTEM = """너는 한국 대학생, 직장인 팀의 채팅방 대화를 그대
 - 사람마다 성격(persona)대로 말한다.
 - 자기 자신을 "OO님"으로 부르지 않는다. "OO님"은 다른 사람을 부를 때만 쓴다 (speaker와 같은 이름에 님을 붙이지 않음).
 - 메시지 시간은 opened_at부터 days 안에서, 몇 분~몇 시간 간격으로 흐른다.
+- 규칙에 따옴표로 든 예시 문장은 설명용이다. 대화에 그대로 옮겨 쓰지 않고, 상황에 맞는 자기 말로 쓴다.
 - 반드시 지정된 JSON 하나만 출력한다."""
 
 LABEL_RULES = """메시지마다 붙일 라벨:
@@ -28,9 +29,9 @@ LABEL_RULES = """메시지마다 붙일 라벨:
   - "~하시나요?", "~될까요?", "누가 하죠?" 같은 질문은 짧아도 내용 있음
   - 입장이 들어 있으면 짧아도 내용 있음 ("ㅋㅋ 또 기능 추가요?")
   - 실제로 할 일을 시키는 말은 내용 있음 ("누가 자료 좀 찾아봐 주세요")
-  - 결정이나 정리를 선언하는 말은 짧아도 내용 있음 ("그럼 일단 이틀 미루는 걸로 하고", "B안으로 확정할게요")
-  - 안건 내용 없이 흐름만 말하면 잡담 ("진짜 결론이 안 나네요", "오늘은 여기까지 하고 내일 다시 얘기해요",
-    "다들 안건 확인 부탁드려요", "아.. 늦어지네요")
+  - 결정이나 정리를 선언하는 말(어떤 안으로 하자고 못박는 말)은 짧아도 내용 있음
+  - 안건 내용 없이 흐름만 말하면 잡담 (결론이 안 난다는 한탄, 다음에 이어서 하자는 말, 확인해 달라는 진행 발언)
+  - 반대에 이유가 붙으면 짧아도 내용 있음 (왜 안 되는지, 무엇이 걱정인지가 있으면). 이유 없이 거절만 하면 반대
 - reply_to: 동의, 반대, 확인이면 대상 메시지 ID. 답장 기능을 안 썼어도 대상이 짐작되면 그 ID를 쓴다 (대부분 바로 앞이나 몇 개 앞의 메시지).
   null은 앞 메시지 여러 개 중 어디에 대한 건지 정말 모를 때만 (드물게). 대상 메시지에 포인트가 여러 개여도 그 메시지 ID
   - 대상은 내용 있음 메시지다. 앞 사람의 "ㅇㅋ", "넵"에 이어 "저도요"를 달면 그 반응이 아니라 그 반응이 가리킨 원래 메시지
@@ -39,7 +40,8 @@ LABEL_RULES = """메시지마다 붙일 라벨:
 - user_reply_to: 답장 기능을 쓴 메시지만 대상 메시지 ID, 아니면 null. 동의, 반대, 확인이고 user_reply_to가 있으면 reply_to도 같은 값"""
 
 OUTPUT = """출력 형식:
-{"messages": [{"id": "msg_1", "speaker": "u1", "time": "YYYY-MM-DDTHH:MM", "text": "...",
+{"plan": {"decided": ["대화 끝까지 팀이 합의하는 것"], "undecided": ["끝까지 정하지 못하는 것"]},
+ "messages": [{"id": "msg_1", "speaker": "u1", "time": "YYYY-MM-DDTHH:MM", "text": "...",
                "reaction": "내용 있음", "reply_to": null, "user_reply_to": null}],
  "intended_points": [{"speaker": "u1", "point": "의도한 주장 한 줄", "message_ids": ["msg_1"]}],
  "stages": [{"from": "msg_1", "to": "msg_12", "stage": "의견 수집 / 정리 중 / 교착 / 수렴 / 결론 준비 / 이탈 중 하나"}],
@@ -47,11 +49,18 @@ OUTPUT = """출력 형식:
              "todos": [{"task": "...", "owner": "u1", "due_text": "...", "evidence": ["msg_id"]}],
              "open_issues": [{"text": "...", "evidence": ["msg_id"]}]}}
 메시지 ID는 msg_1부터 순서대로. speaker는 팀원 id.
-outcome은 실제로 쓴 대화 내용 그대로 적는다 (주문서 결말이 아니라 대화 기준. 둘이 어긋나면 대화를 결말에 맞게 쓴다):
-- decision: 대화 안에서 여러 명이 동의한 결정이 있으면 반드시 적고, 없을 때만 null
-  - 결말 "결론 없이 끝남"이면 대화에서 어떤 안도 합의되지 않게 쓴다
-  - 결말 "미결 사항이 남음"이면 결정은 있어도 되고, 정하지 못한 것이 open_issues에 남는다
+plan을 맨 먼저 쓴다: 주문서 결말에 맞게 무엇이 합의되고 무엇이 안 되는지 정한다. 메시지와 outcome은 plan대로 쓴다.
+- 결말 "결론과 할 일까지": decided에 안건의 결론이 있고, 할 일을 맡는 사람이 있다
+- 결말 "미결 사항이 남음": decided는 일부만, undecided가 남는다
+- 결말 "결론 없이 끝남": decided는 빈 목록. 대화에서 어떤 안도 합의되지 않는다.
+  누구도 "확정", "결정", "~로 하죠"로 정리하지 않고, 정리글에도 확정이라고 쓰지 않는다. 두세 명이 동의해도 다른 사람이 반대하거나 보류한다
+outcome은 실제로 쓴 대화 내용 그대로 적는다:
+- decision: plan의 decided를 한 문장으로 (대화에서 합의된 것). decided가 비면 null
 - todos: 대화에서 누가 맡겠다고 한 일. due_text는 대화에 나온 마감 표현 그대로 ("금요일까지"), 대화에 없으면 null"""
+
+
+# 규칙에 든 예시 문장 중 대화에 그대로 나오면 베낀 것 (실제로도 흔한 말 "ㅇㅋ", "제가 할게요", "자유롭게 의견 주세요"는 뺌)
+EXAMPLES = ["그러게요 양이 많네요", "맞아요 조절이 필요해 보여요", "준비 기간이 너무 짧아요", "또 기능 추가요?"]
 
 
 def prompt(order: dict) -> str:
@@ -132,6 +141,8 @@ def tidy(order: dict, dialog: dict) -> dict:
       (생성 LLM이 짐작한 대상이라서. 답장으로 반응 메시지를 직접 고른 건 실제 입력 그대로 둠).
       반대 메시지는 따라가지 않음 (거기에 단 반응은 뜻이 뒤집히고, 생성 LLM이 내용 있는 반대를 반대로 붙인 경우가 많음).
       따라간 끝이 잡담이면 그 반응도 잡담 ("고생하셨습니다" → "ㅇㅋ")
+    - 다른 반응이 달린 반대 메시지는 내용 있음으로 (이유가 있는 반대라서 남들이 거기에 반응함.
+      생성 LLM이 "~해서 안 될 듯" 같은 이유 있는 반대를 반대로 붙이는 경우가 많음)
     - 답장(user_reply_to)이 주문서 비율보다 많으면 넘는 만큼 user_reply_to만 지움.
       reply_to(정답 대상)는 그대로라 '답장 기능을 안 쓴 메시지'가 될 뿐 라벨은 맞음
       (답장 줄이기를 먼저 해야 지운 답장의 대상도 아래 반응 따라가기에 들어감)
@@ -142,6 +153,10 @@ def tidy(order: dict, dialog: dict) -> dict:
             m["reaction"] = "내용 있음"
         if m.get("reaction") not in REPLY_REACTIONS:
             m["reply_to"] = None
+    reacted_to = {m.get("reply_to") for m in msgs if m.get("reaction") in REPLY_REACTIONS}
+    for m in msgs:
+        if m.get("reaction") == "반대" and m.get("id") in reacted_to:
+            m["reaction"], m["reply_to"] = "내용 있음", None
     replied = [i for i, m in enumerate(msgs) if m.get("user_reply_to")]
     limit = round(len(msgs) * order.get("reply_ratio", 30) / 100)
     if len(replied) > limit:
@@ -196,6 +211,9 @@ def check(order: dict, dialog: dict) -> list[str]:
                 problems.append(f"{m.get('id')}: {k}가 {where} 메시지 {m.get(k)}")
         if m.get("reaction") in REPLY_REACTIONS and m.get("user_reply_to") and m.get("reply_to") != m["user_reply_to"]:
             problems.append(f"{m.get('id')}: 답장({m['user_reply_to']})인데 reply_to가 {m.get('reply_to')}")
+        copied = [e for e in EXAMPLES if e in (m.get("text") or "")]
+        if copied:
+            problems.append(f"{m.get('id')}: 프롬프트 예시 문장을 그대로 씀 ({copied[0]})")
         own = names.get(m.get("speaker"))
         if own and f"{own}님" in (m.get("text") or ""):
             problems.append(f"{m.get('id')}: {own}이(가) 자기 이름을 {own}님으로 부름")
@@ -207,6 +225,19 @@ def check(order: dict, dialog: dict) -> list[str]:
     if too_short(order, dialog) or len(msgs) > order["n_messages"] + 15:
         problems.append(f"메시지 수 {len(msgs)} (주문 {order['n_messages']})")
     return problems
+
+
+def ending_mismatch(dialog: dict, conclusion_raw: str | None) -> str | None:
+    """생성할 때 의도한 결정과 결론 결과가 어긋나면 설명 (사람이 보고 버릴지 정함)."""
+    try:
+        got = (json.loads(conclusion_raw or "null") or {}).get("decision")
+    except (json.JSONDecodeError, AttributeError):
+        return None
+    want = (dialog.get("outcome") or {}).get("decision")
+    if bool(got) == bool(want):
+        return None
+    text = lambda d: d.get("text") if isinstance(d, dict) else d
+    return f"의도한 결정 {text(want) or '없음'} / 결론 {text(got) or '없음'}"
 
 
 def parse(raw: str) -> dict:

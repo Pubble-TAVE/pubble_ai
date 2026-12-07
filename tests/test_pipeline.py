@@ -197,3 +197,28 @@ async def test_cluster_retries_broken_json():
     labels = await label_dialog(ORDER, DIALOG, Broken(), UsageLog())
     assert Broken.n == 2 and labels["clusters"]["problems"] == []
     assert labels["clusters"]["clusters"][0]["points"][0]["id"] == "msg_2-1"
+
+
+def test_tidy_turns_reacted_objection_into_content():
+    order = {"id": "dlg_x", "reply_ratio": 100}
+    msgs = [{"id": "msg_1", "reaction": "내용 있음", "reply_to": None, "user_reply_to": None},
+            {"id": "msg_2", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None},   # "개발 범위 너무 늘어날 듯"
+            {"id": "msg_3", "reaction": "동의", "reply_to": "msg_2", "user_reply_to": None},
+            {"id": "msg_4", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None}]   # 반응 없는 반대는 그대로
+    out = {m["id"]: m for m in generate.tidy(order, {"messages": msgs})["messages"]}
+    assert out["msg_2"]["reaction"] == "내용 있음" and out["msg_2"]["reply_to"] is None
+    assert out["msg_3"]["reply_to"] == "msg_2"
+    assert out["msg_4"]["reaction"] == "반대"
+
+
+def test_check_flags_copied_prompt_examples():
+    msgs = [{"id": "msg_1", "speaker": "u1", "text": "그러게요 양이 많네요", "reaction": "동의", "reply_to": None,
+             "user_reply_to": None}]
+    assert any("예시 문장을 그대로" in p for p in generate.check(ORDER, {"messages": msgs}))
+
+
+def test_ending_mismatch():
+    dialog = {"outcome": {"decision": None}}
+    assert generate.ending_mismatch(dialog, json.dumps({"decision": {"text": "B안으로 결정"}})) == "의도한 결정 없음 / 결론 B안으로 결정"
+    assert generate.ending_mismatch(dialog, json.dumps({"decision": None})) is None
+    assert generate.ending_mismatch(dialog, "깨진 JSON") is None

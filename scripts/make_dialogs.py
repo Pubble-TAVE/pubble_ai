@@ -64,13 +64,14 @@ async def _one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageL
         labels = await label_dialog(order, dialog, claude, log)
         bad = sum(1 for e in labels.get("structure", {}).values() if e["problems"])
         bad_cluster = len(labels.get("clusters", {}).get("problems", []))
+        mismatch = generate.ending_mismatch(dialog, labels.get("conclusion", {}).get("raw"))
         (out / f"{order['id']}.json").write_text(json.dumps(
-            {"order": order, "dialog": dialog, "problems": problems, "labels": labels}, ensure_ascii=False, indent=1),
-            encoding="utf-8")
+            {"order": order, "dialog": dialog, "problems": problems, "labels": labels, "ending_mismatch": mismatch},
+            ensure_ascii=False, indent=1), encoding="utf-8")
         s = generate.stats(dialog)
         print(f"{order['id']}: 메시지 {len(dialog.get('messages', []))}개, 생성 문제 {len(problems)}, 구조화 탈락 {bad}, "
               f"묶음 문제 {bad_cluster} | 동의 {s['동의']} 반대 {s['반대']} 확인 {s['확인']}, "
-              f"답장 {s['답장']}, 대상 없음 {s['대상 없음']}")
+              f"답장 {s['답장']}, 대상 없음 {s['대상 없음']}" + (f" | 결말 어긋남: {mismatch}" if mismatch else ""))
 
 
 async def main(a):
