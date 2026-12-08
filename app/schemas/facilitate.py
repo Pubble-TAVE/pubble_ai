@@ -24,6 +24,7 @@ class LastAction(BaseModel):
     targets: list[str] = Field(default_factory=list)
     template: Optional[str] = Field(None, description="어떤 멘트였는지 (FacilitateResult.template 그대로)")
     item_id: Optional[str] = Field(None, description="멘트가 가리킨 현황판 항목 (FacilitateResult.item_id 그대로)")
+    message_id: Optional[str] = Field(None, description="멘트를 한 메시지 ID (메시지 수 간격 계산용. 없으면 시간만 봄)")
 
 
 class FacilitateResult(BaseModel):

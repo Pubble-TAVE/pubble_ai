@@ -4,7 +4,7 @@
 규칙은 딥러닝 기능 정리 문서의 진행 규칙 표와 같다. 숫자는 app/config.py의 FacilitateSettings에 모아 둔 임시값이다.
 
 - 표의 상황이 새로 생길 때만 말한다. 같은 멘트(template, 항목)는 다시 하지 않는다 (last_actions로 판단).
-- 바로 전 멘트에서 cooldown_minutes가 안 지났으면 말하지 않는다.
+- 바로 전 멘트에서 cooldown_minutes가 안 지났거나, 메시지가 action_gap_messages개 오기 전이면 말하지 않는다.
 - 여러 상황이 겹치면 PRIORITY 순서로 하나만.
 - 마감 독촉, 확인 필요에 답 없음 지목은 백엔드 스케줄러가 한다 (여기서는 안 함).
 - 메시지 순서는 메시지 ID의 숫자(msg_12 → 12)로 센다.
@@ -75,6 +75,9 @@ class Facilitator:
         if last_actions and stage is not None:
             latest = max(a.at for a in last_actions)
             if message.sent_at - latest < timedelta(minutes=self.s.cooldown_minutes):
+                return FacilitateResult(stage=keep_stage)
+            said_at = [order_of(a.message_id) for a in last_actions if a.message_id]
+            if said_at and now_order - max(said_at) < self.s.action_gap_messages:
                 return FacilitateResult(stage=keep_stage)
 
         candidates: dict[str, FacilitateResult] = {}

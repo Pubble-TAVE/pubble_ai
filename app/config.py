@@ -73,6 +73,9 @@ class FacilitateSettings:
     quiet_wait: int = 5  # 전원 참여 후 메시지 몇 개 동안 새 포인트가 없으면 칸별 정리
     repeat_min: int = 2  # 같은 사람이 같은 묶음에 몇 번 말하면 반복(교착)
     cooldown_minutes: int = 5  # 바로 전 멘트에서 이만큼 안 지났으면 말하지 않음
+    # 바로 전 멘트 뒤로 메시지가 이만큼 오기 전에는 말하지 않음.
+    # 단톡방은 메시지 사이가 몇십 분씩 벌어져서 시간(cooldown_minutes)만으로는 멘트가 연달아 나옴
+    action_gap_messages: int = 5
 
 
 facilitate_settings = FacilitateSettings()
