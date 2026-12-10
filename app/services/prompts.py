@@ -83,6 +83,7 @@ def structure(agenda, form, members, message, recent, open_items, now: date) -> 
 - stance: text가 가리키는 안에 대한 말한 사람의 입장 (찬성 / 반대 / 조건부 / 없음)
 - target: 무엇에 대한 말인지 주제 텍스트. 질문·요청은 받는 사람 이름 또는 "전원"
 - 할 일이면 owner(팀원 ID), due_text(마감 원문 표현), due(YYYY-MM-DD)
+- 할 일 evidence: 무슨 일인지 나온 부탁·제안 메시지와 맡겠다고 한 메시지를 함께 넣는다 (앞 메시지에 있으면 그 ID도)
 - answer_to: 위 '답이 아직 없는 질문·요청' 중 이 포인트가 답한 것의 ID, 아니면 null
 출력 형식:
 {{"points": [{{"text": "...", "type": "...", "stance": "...", "reason": "..." 또는 null, "target": "..." 또는 null, "owner": "..." 또는 null, "due_text": "..." 또는 null, "due": "YYYY-MM-DD" 또는 null, "answer_to": "..." 또는 null, "evidence": ["msg_id"]}}]}}"""
@@ -121,6 +122,7 @@ def conclusion(agenda, members, board: BoardResponse, messages, base_date: date,
 - todos: 담당자가 정해진 할 일. 합의된 행동 제안("~하면 어떨까요?")도 할 일로 뽑는다.
   owner_id는 팀원 ID. due_text는 마감 원문 표현, due는 YYYY-MM-DD 또는 null.
   담당자가 없는 일은 todos가 아니라 open_issues에 쓴다.
+  할 일 evidence에는 무슨 일인지 나온 부탁·제안 메시지와 맡겠다고 한 메시지를 함께 넣는다.
 - open_issues: 정해지지 않은 것.
 - flow: 논의가 어떻게 흘러왔는지 3~5줄.
 evidence는 근거 메시지 ID.

@@ -28,6 +28,8 @@ STRUCTURE = """[structure 작성 기준]
 - 할 일: owner는 팀원 ID 하나 ("제가" = 보낸 사람). 여러 명이 나눠 맡으면 사람마다 할 일 포인트를 하나씩 (같은 text, owner만 다르게). due_text는 마감 원문 표현, due는 기준 날짜로 계산 ("담주까지" = 다음 주 일요일).
 - answer_to: '답이 아직 없는 질문·요청' 중 이 포인트가 답한 것의 ID. 답장을 안 했어도, 한참 위 질문이어도 내용으로 판단.
   질문이 여러 개면 답한 것만 고른다. 요청을 수락한 할 일("제가 할게요")도 그 요청 ID. 아니면 null.
+- 할 일 evidence: "넵 할게요"처럼 맡겠다는 말만으로는 무슨 일인지 안 보이므로, 무슨 일인지 나온 부탁·제안 메시지와
+  맡겠다고 한 메시지를 함께 넣는다. 새 메시지가 부탁·수락이고 맡겠다는 말이 앞 메시지에 있어도 둘 다 넣는다.
 - 남의 의견을 정리한 글("A님은 X, B님은 Y")은 정리 부분에서 포인트를 만들지 않는다. 글쓴이 자기 의견만 포인트.
 - 결정 사항이나 진행 상황을 항목으로 정리한 글("정리해봤어요! 1. … 2. …")은 사람 이름을 옮긴 게 아니면 항목마다 포인트.
   하나로 뭉치지 않는다. 담당이 적힌 항목은 할 일.
@@ -74,7 +76,18 @@ STRUCTURE = """[structure 작성 기준]
 {"points": [
  {"text": "놓친 내용 요약 유지", "type": "제안", "stance": "찬성", "reason": null, "target": "놓친 내용 요약", "owner": null, "due_text": null, "due": null, "answer_to": null, "evidence": ["msg_30"]},
  {"text": "투표 커스텀 구현", "type": "제안", "stance": "찬성", "reason": null, "target": "투표 구현", "owner": null, "due_text": null, "due": null, "answer_to": null, "evidence": ["msg_30"]},
- {"text": "디자인 시안 1차", "type": "할 일", "stance": "없음", "reason": null, "target": "디자인 시안", "owner": "u2", "due_text": "금요일까지", "due": "2026-11-27", "answer_to": null, "evidence": ["msg_30"]}]}"""
+ {"text": "디자인 시안 1차", "type": "할 일", "stance": "없음", "reason": null, "target": "디자인 시안", "owner": "u2", "due_text": "금요일까지", "due": "2026-11-27", "answer_to": null, "evidence": ["msg_30"]}]}
+
+[예시 5]
+기준 날짜: 2026-11-26 (목) / 팀원: u1 지민, u2 서연, u3 하준
+앞 메시지:
+[msg_40] 하준 (11/26 14:02): 혹시 참고할 만한 레퍼런스 더 찾아볼까요?
+[msg_41] 지민 (11/26 14:30): 오 좋죠! 핀터레스트 쪽 링크 몇 개 공유해주시면 감사하겠습니다
+새 메시지:
+[msg_42] 하준 (11/26 15:10): 넵 찾아서 올려둘게요
+출력:
+{"points": [
+ {"text": "참고 레퍼런스 링크 찾아서 공유", "type": "할 일", "stance": "없음", "reason": null, "target": "레퍼런스", "owner": "u3", "due_text": null, "due": null, "answer_to": null, "evidence": ["msg_40", "msg_41", "msg_42"]}]}"""
 
 SUMMARY = """[summary 작성 기준]
 - 2~3문장, 해요체. 어디까지 왔고(모인 것) 무엇이 걸려 있는지(갈린 것, 답 없는 것) 순서로.
@@ -105,6 +118,7 @@ CONCLUSION = """[conclusion 작성 기준]
   - due_text는 마감 원문 표현 그대로, due는 기준 날짜로 계산한 날짜.
   - 이미 할당된 할 일과 같은 일이면 existing_todo_id에 그 ID (새 할 일로 쓰지 않는다).
   - 담당자가 없는 일은 open_issues로.
+  - evidence에는 무슨 일인지 나온 부탁·제안 메시지와 맡겠다고 한 메시지를 함께 넣는다 ("넵 할게요"만 넣지 않는다).
 - open_issues: 아직 정하지 못한 것. 명사형 ("놓친 내용 요약 포함 여부 미정").
 - flow: 3~5줄, 시간 순서. 줄마다 근거.
 
