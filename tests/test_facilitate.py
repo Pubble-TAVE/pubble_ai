@@ -24,7 +24,8 @@ def cluster(cid, *rows):
     return {"id": cid, "points": [{"id": i, "relation": r} for i, r in rows]}
 
 
-def decide(n, points=(), clusters=(), stage="의견 수집", open_vote=False, spoke=("u1", "u2", "u3"), done=()):
+def decide(n, points=(), clusters=(), stage="의견 수집", open_vote=False, spoke=("u1", "u2", "u3"), done=(),
+           vote_closed=False):
     req = BoardRequest.model_validate({"points": list(points), "clusters": list(clusters)})
     board = BoardResponse.from_domain(compute_board(*req.to_domain()))
     # done: (template, item_id) 또는 (template, item_id, 멘트를 한 메시지 ID)
@@ -33,7 +34,8 @@ def decide(n, points=(), clusters=(), stage="의견 수집", open_vote=False, sp
     return Facilitator().decide(
         message=msg(n), agenda_title="MVP 범위 정하기", members=MEMBERS, board=board,
         points=req.points, clusters=req.clusters, stage=stage, open_vote=open_vote,
-        participation=[Participation(member_id=m, message_count=1) for m in spoke], last_actions=last)
+        participation=[Participation(member_id=m, message_count=1) for m in spoke], last_actions=last,
+        vote_closed=vote_closed)
 
 
 # 일치(c1: 지민, 서연), 불일치(c2: 지민 vs 하준), 신규(혼자인 하준 제안)
@@ -105,8 +107,16 @@ def test_end_after_sweep_when_no_split():
 
 def test_end_waits_for_vote_while_split_remains():
     args = dict(points=[*P_COMMON, *P_SPLIT], clusters=C, stage="결론 준비")
+    voted = [("sweep", None), ("vote", None), ("midpoint", None)]
     assert decide(10, **args, done=[("sweep", None), ("midpoint", None)], open_vote=True).template != "end"
-    assert decide(10, **args, done=[("sweep", None), ("vote", None), ("midpoint", None)]).template == "end"
+    assert decide(10, **args, done=voted, open_vote=True).template != "end"  # 투표 진행 중
+    assert decide(10, **args, done=voted, vote_closed=True).template == "end"  # 투표 마감
+
+
+def test_suggested_but_unopened_vote_is_not_over():
+    # 투표를 제안만 하고 아무도 안 열었으면(status none) 불일치가 남아 있는 동안 마무리 안내를 하지 않음
+    args = dict(points=[*P_COMMON, *P_SPLIT], clusters=C, stage="수렴")
+    assert decide(10, **args, done=[("sweep", None), ("vote", None), ("midpoint", None)]).template != "end"
 
 
 def test_actions_wait_for_message_gap():

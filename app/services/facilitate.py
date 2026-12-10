@@ -63,8 +63,10 @@ class Facilitator:
         open_vote: bool,
         participation: list[Participation],
         last_actions: list[LastAction],
+        vote_closed: bool = False,
     ) -> FacilitateResult:
-        """points, clusters는 이번 메시지까지 반영된 것 (현황판 계산에 넣은 것과 같음)."""
+        """points, clusters는 이번 메시지까지 반영된 것 (현황판 계산에 넣은 것과 같음).
+        vote_closed: 이 안건의 투표가 마감됨 (요청의 vote.status == "closed")."""
         now_order = order_of(message.id)
         done = {(a.template, a.item_id) for a in last_actions}
         keep_stage = stage or "의견 수집"
@@ -137,8 +139,9 @@ class Facilitator:
                 and now_order - last_point >= self.s.quiet_wait):
             candidates["sweep"] = FacilitateResult(type="message", template="sweep", text=TEMPLATES["sweep"])
 
-        # 정리 끝: 칸별 정리 뒤 불일치가 없거나, 투표가 끝남 → [종료] 안내
-        vote_over = said("vote") and not open_vote
+        # 정리 끝: 칸별 정리 뒤 불일치가 없거나, 투표가 마감됨 → [종료] 안내
+        # (투표를 제안만 하고 안 열었으면 끝난 게 아님. 마감(closed)일 때만)
+        vote_over = said("vote") and vote_closed
         if said("sweep") and not said("end") and (not board.split or vote_over):
             candidates["end"] = FacilitateResult(
                 type="message", template="end", buttons=["종료"], text=TEMPLATES["end"])
