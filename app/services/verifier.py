@@ -54,6 +54,16 @@ _NUM = re.compile(r"\d+")
 NO_NUMBER_CHECK = {"summary"}
 
 
+def owner_in_evidence(owner_name: str, evidence: list[Evidence]) -> bool:
+    """할 일 담당자 규칙 (코드): 근거 중 담당자가 보낸 메시지가 있거나, 근거 안에 담당자 이름이 나오면 통과.
+
+    NLI 모델은 담당자만 바꾼 문장을 가끔 통과시켜서 코드로 한 번 더 본다
+    (12/8 비교: 담당자 바꾼 할 일 6개 중 1개를 모델이 0.64로 통과, 이 규칙은 6개 모두 거름).
+    익명 메시지는 보낸 사람이 "익명"이라 이름이 직접 나와야 통과.
+    """
+    return any(e.speaker == owner_name or owner_name in e.text for e in evidence)
+
+
 def premise_of(evidence: list[Evidence]) -> str:
     """근거를 한 줄씩 '말한 사람: 내용'으로 잇는다 (문장에 이름이 자주 나와서)."""
     return "\n".join(f"{e.speaker}: {e.text}" for e in evidence)

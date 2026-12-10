@@ -28,6 +28,8 @@ class Settings:
     verify_model: str = os.getenv("VERIFY_MODEL", "deliciouscat/kf-deberta-base-cross-nli")  # 12/5 세 모델 비교로 고름
     verify_threshold: float = float(os.getenv("VERIFY_THRESHOLD", "0.5"))  # 함의 확률 기준값 (임시. 50개로 조정)
     verify_check_numbers: bool = os.getenv("VERIFY_CHECK_NUMBERS", "1") == "1"  # 근거에 없는 숫자면 실패
+    # 할 일 검증에 근거 앞 메시지를 몇 개 같이 넣을지. "넵 할게요"만 근거면 무슨 일인지 안 보여서 (12/8 비교로 정함)
+    verify_todo_context: int = int(os.getenv("VERIFY_TODO_CONTEXT", "2"))
 
 
 def build_clients(s: Settings):

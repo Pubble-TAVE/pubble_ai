@@ -1,8 +1,8 @@
 """검증기 연결: task, 근거(ID, 이름, 내용) 전달 / 점수 / 오류는 실패 / 전부 걸러지면 skipped."""
 import asyncio
 
-from app.schemas.write import StructureRequest, SummaryRequest
-from app.services.verifier import Evidence, PassThroughVerifier, VerifyResult
+from app.schemas.write import ConclusionRequest, StructureRequest, SummaryRequest
+from app.services.verifier import Evidence, PassThroughVerifier, VerifyResult, owner_in_evidence
 from app.services.writer import Writer
 from tests.conftest import BOARD, MEMBERS, SCOPE, FakeLLM, msg
 
@@ -80,6 +80,53 @@ async def test_todo_sentence_has_owner_and_due():
     llm = structure_llm(point("디자인 시안 1차", type="할 일", stance="없음", owner="u2", due_text="금요일까지"))
     await Writer(llm, verifier=v).structure(structure_req(msg("msg_4", "u2", "시안은 제가 금요일까지 올릴게요")))
     assert v.calls[0][1] == "서연 담당: 디자인 시안 1차 (마감: 금요일까지)"  # 담당자, 마감도 검증
+
+
+def test_owner_in_evidence():
+    ev = [Evidence(message_id="msg_2", speaker="지민", text="하준님 시안 좀 부탁해요"),
+          Evidence(message_id="msg_3", speaker="서연", text="넵 제가 할게요")]
+    assert owner_in_evidence("서연", ev)  # 맡겠다고 한 사람 (보낸 사람)
+    assert owner_in_evidence("하준", ev)  # 부탁받은 사람 (이름이 나옴)
+    assert not owner_in_evidence("도윤", ev)  # 말하지도, 이름이 나오지도 않음
+
+
+async def test_todo_verified_with_previous_messages():
+    v = RecordingVerifier()
+    recent = [msg("msg_1", "u3", "점심 뭐 먹죠"), msg("msg_2", "u1", "핀터레스트 링크 몇 개 공유해주실 분?"),
+              msg("msg_3", "u3", "저도 궁금해요")]
+    llm = structure_llm(point("참고 링크 공유", type="할 일", stance="없음", owner="u2"))
+    r = await Writer(llm, verifier=v).structure(structure_req(msg("msg_4", "u2", "넵 찾아서 올려둘게요"), recent))
+    assert [e.message_id for e in v.calls[0][2]] == ["msg_2", "msg_3", "msg_4"]  # 앞 메시지 2개 + 근거
+    assert r.points[0].evidence == ["msg_4"]  # 응답의 근거는 그대로
+
+
+async def test_non_todo_point_checks_only_its_evidence():
+    v = RecordingVerifier()
+    await Writer(structure_llm(), verifier=v).structure(structure_req(recent=[msg("msg_3", "u1", "일정 어때요")]))
+    assert [e.message_id for e in v.calls[0][2]] == ["msg_4"]
+
+
+async def test_todo_with_wrong_owner_is_dropped():
+    v = RecordingVerifier()
+    llm = structure_llm(point("디자인 시안 1차", type="할 일", stance="없음", owner="u3"))  # 하준은 말하지도, 이름도 안 나옴
+    r = await Writer(llm, verifier=v).structure(
+        structure_req(msg("msg_4", "u2", "제가 올릴게요"), [msg("msg_3", "u1", "시안 누가 올릴까요")]))
+    assert r.status == "skipped" and r.points == [] and not v.calls  # 모델까지 안 감
+
+
+async def test_conclusion_todo_uses_previous_messages_and_owner_rule():
+    v = RecordingVerifier()
+    llm = FakeLLM()
+    todo = {"task": "참고 링크 공유", "due_text": None, "due": None, "evidence": ["msg_10"], "existing_todo_id": None}
+    llm.queue("conclusion", {"decision": None, "open_issues": [], "flow": [],
+                             "todos": [{**todo, "owner_id": "u2"}, {**todo, "owner_id": "u3"}]})
+    req = ConclusionRequest(**SCOPE, agenda_title="범위", members=MEMBERS, board=BOARD, base_date="2026-11-25",
+                            evidence_messages=[msg("msg_3", "u1", "범위 줄이죠"),
+                                               msg("msg_9", "u1", "링크 공유해주실 분?"),
+                                               msg("msg_10", "u2", "넵 찾아서 올려둘게요")])
+    r = await Writer(llm, verifier=v, conclusion_client=llm).conclusion(req)
+    assert [t.owner_id for t in r.draft.todos] == ["u2"]  # 하준(u3)은 담당자 근거 없음
+    assert [e.message_id for e in v.calls[0][2]] == ["msg_3", "msg_9", "msg_10"]
 
 
 async def test_anonymous_speaker_hidden():

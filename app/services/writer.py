@@ -30,7 +30,7 @@ from app.schemas.write import (
 from app.services import prompts
 from app.services.dates import resolve_due
 from app.services.teacher_guides import teacher_system
-from app.services.verifier import Evidence, PassThroughVerifier, Verifier, VerifyResult
+from app.services.verifier import Evidence, PassThroughVerifier, Verifier, VerifyResult, owner_in_evidence
 
 log = logging.getLogger("pubble.writer")
 
@@ -67,6 +67,19 @@ def _board_evidence(board: BoardResponse) -> dict[str, Evidence]:
     return out
 
 
+def _context_ids(evidence_ids: list[str], order: list[str], n: int) -> list[str]:
+    """할 일 검증에 같이 넣을 앞 메시지: 근거 중 가장 앞선 메시지 바로 앞 n개 (이미 근거인 것은 뺌).
+
+    "넵 할게요"만 근거면 무슨 일인지 안 보여서 부탁한 메시지를 같이 보게 한다 (12/8 비교: 6개 중 1개 → 6개 통과).
+    검증에만 쓰고 응답의 evidence에는 넣지 않는다.
+    """
+    pos = [order.index(i) for i in evidence_ids if i in order]
+    if not pos or n <= 0:
+        return []
+    first = min(pos)
+    return [i for i in order[max(0, first - n):first] if i not in evidence_ids]
+
+
 def _todo_sentence(task: str, owner_name: str, due_text: str | None) -> str:
     """할 일 검증용 문장. 검증기가 담당자와 마감까지 확인할 수 있게."""
     return f"{owner_name} 담당: {task}" + (f" (마감: {due_text})" if due_text else "")
@@ -88,6 +101,7 @@ class Writer:
         max_retries: int = 1,
         verify_timeout: float = 10.0,
         conclusion_client: LLMClient | None = None,
+        todo_context: int = 2,
     ):
         self.primary = primary
         self.fallback = fallback
@@ -95,6 +109,7 @@ class Writer:
         self.verifier = verifier or PassThroughVerifier()
         self.max_retries = max_retries
         self.verify_timeout = verify_timeout
+        self.todo_context = todo_context  # 할 일 검증에 같이 넣을 앞 메시지 수
 
     # ---------- 공통 ----------
     async def _run(self, task: str, prompt: str, post: Callable[[dict], Awaitable[object]], plan=None):
@@ -137,16 +152,19 @@ class Writer:
         """근거 ID 확인 + 검증. (남은 문장, 버린 개수).
 
         item에 '_verify_text'가 있으면 그 문장으로 검증한다 (할 일: 담당자, 마감 포함).
+        item에 '_context'(메시지 ID 목록)가 있으면 근거 앞에 붙여서 검증한다 (할 일: 앞 메시지).
         """
         kept, dropped = [], 0
         for it in items or []:
             verify_text = it.get("_verify_text") if isinstance(it, dict) else None
+            context = it.get("_context", []) if isinstance(it, dict) else []
             e = Evidenced.model_validate(it)
             e.evidence = [i for i in e.evidence if i in valid]
             if not e.text.strip() or not e.evidence:
                 dropped += 1
                 continue
-            r = await self._verify(task, verify_text or e.text, [valid[i] for i in e.evidence])
+            premise = [valid[i] for i in context if i in valid] + [valid[i] for i in e.evidence]
+            r = await self._verify(task, verify_text or e.text, premise)
             if not r.passed:
                 log.info("검증 탈락 (%s, score=%.2f, %s): %s", task, r.score, r.reason, e.text)
                 dropped += 1
@@ -158,6 +176,7 @@ class Writer:
     # ---------- 구조화 ----------
     async def structure(self, req: StructureRequest) -> StructureResponse:
         msgs = [*req.recent_messages, req.message]
+        order = [m.id for m in msgs]
         valid = _evidence_map(msgs, req.members)
         names = {m.id: m.name for m in req.members}
         ids_by_name = {m.name: m.id for m in req.members}
@@ -188,7 +207,14 @@ class Writer:
                 else:
                     owner = None
                 verify_text = _todo_sentence(text, names[owner], p.get("due_text")) if owner else text
-                r = await self._verify("structure", verify_text, [valid[i] for i in evidence])
+                premise = [valid[i] for i in evidence]
+                if owner:  # 할 일: 앞 메시지를 같이 보고, 담당자는 코드로 한 번 더
+                    premise = [valid[i] for i in _context_ids(evidence, order, self.todo_context)] + premise
+                    if not owner_in_evidence(names[owner], premise):
+                        log.info("검증 탈락 (structure, 담당자 근거 없음): %s", text)
+                        dropped += 1
+                        continue
+                r = await self._verify("structure", verify_text, premise)
                 if not r.passed:
                     log.info("검증 탈락 (structure, score=%.2f, %s): %s", r.score, r.reason, text)
                     dropped += 1
@@ -233,6 +259,7 @@ class Writer:
         if _board_empty(req.board):
             return ConclusionResponse(status=WriteStatus.skipped)
         valid = _evidence_map(req.evidence_messages, req.members)
+        order = [m.id for m in req.evidence_messages]
         names = {m.id: m.name for m in req.members}
         existing = {t.id for t in req.existing_todos}
         prompt = prompts.conclusion(
@@ -251,7 +278,12 @@ class Writer:
                 if owner not in names:  # 담당자가 없으면 할 일이 아니라 미결 사항
                     moved.append({"text": t.get("task", ""), "evidence": t.get("evidence", [])})
                     continue
-                item = {"text": t["task"], "evidence": t.get("evidence", []),
+                ev = [i for i in t.get("evidence", []) if i in valid]
+                context = _context_ids(ev, order, self.todo_context)  # 할 일: 앞 메시지를 같이 봄
+                if not owner_in_evidence(names[owner], [valid[i] for i in context + ev]):
+                    log.info("검증 탈락 (conclusion, 담당자 근거 없음): %s", t["task"])
+                    continue
+                item = {"text": t["task"], "evidence": t.get("evidence", []), "_context": context,
                         "_verify_text": _todo_sentence(t["task"], names[owner], t.get("due_text"))}
                 kept, _ = await self._clean("conclusion", [item], valid)
                 if not kept:
