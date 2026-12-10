@@ -24,14 +24,18 @@ def cluster(cid, *rows):
     return {"id": cid, "points": [{"id": i, "relation": r} for i, r in rows]}
 
 
-def decide(n, points=(), clusters=(), stage="의견 수집", open_vote=False, spoke=("u1", "u2", "u3"), done=()):
+def decide(n, points=(), clusters=(), stage="의견 수집", open_vote=False, spoke=("u1", "u2", "u3"), done=(),
+           vote_closed=False):
     req = BoardRequest.model_validate({"points": list(points), "clusters": list(clusters)})
     board = BoardResponse.from_domain(compute_board(*req.to_domain()))
-    last = [LastAction(type="message", at=T0, template=t, item_id=i) for t, i in done]
+    # done: (template, item_id) 또는 (template, item_id, 멘트를 한 메시지 ID)
+    last = [LastAction(type="message", at=T0, template=d[0], item_id=d[1], message_id=d[2] if len(d) > 2 else None)
+            for d in done]
     return Facilitator().decide(
         message=msg(n), agenda_title="MVP 범위 정하기", members=MEMBERS, board=board,
         points=req.points, clusters=req.clusters, stage=stage, open_vote=open_vote,
-        participation=[Participation(member_id=m, message_count=1) for m in spoke], last_actions=last)
+        participation=[Participation(member_id=m, message_count=1) for m in spoke], last_actions=last,
+        vote_closed=vote_closed)
 
 
 # 일치(c1: 지민, 서연), 불일치(c2: 지민 vs 하준), 신규(혼자인 하준 제안)
@@ -103,8 +107,36 @@ def test_end_after_sweep_when_no_split():
 
 def test_end_waits_for_vote_while_split_remains():
     args = dict(points=[*P_COMMON, *P_SPLIT], clusters=C, stage="결론 준비")
+    voted = [("sweep", None), ("vote", None), ("midpoint", None)]
     assert decide(10, **args, done=[("sweep", None), ("midpoint", None)], open_vote=True).template != "end"
-    assert decide(10, **args, done=[("sweep", None), ("vote", None), ("midpoint", None)]).template == "end"
+    assert decide(10, **args, done=voted, open_vote=True).template != "end"  # 투표 진행 중
+    assert decide(10, **args, done=voted, vote_closed=True).template == "end"  # 투표 마감
+
+
+def test_suggested_but_unopened_vote_is_not_over():
+    # 투표를 제안만 하고 아무도 안 열었으면(status none) 불일치가 남아 있는 동안 마무리 안내를 하지 않음
+    args = dict(points=[*P_COMMON, *P_SPLIT], clusters=C, stage="수렴")
+    assert decide(10, **args, done=[("sweep", None), ("vote", None), ("midpoint", None)]).template != "end"
+
+
+def test_actions_wait_for_message_gap():
+    # 단톡방처럼 메시지 사이가 길어서 시간 쉬기는 안 걸려도, 반응 없는 신규가 여러 개면 연달아 묻지 않음
+    pts = [point("msg_1-1", "투표는 라이브러리로", "하준"), point("msg_2-1", "회의록은 노션에", "지민")]
+    kw = dict(points=pts, spoke=("u1", "u2"))  # 전원 참여 전이라 칸별 정리는 안 나옴
+    first = decide(12, **kw)
+    assert first.template == "new_idea"
+    asked = [("new_idea", first.item_id, "msg_12")]
+    assert decide(14, **kw, done=asked).type == "none"  # 멘트 뒤로 메시지 2개
+    second = decide(17, **kw, done=asked)  # 메시지 5개 지남
+    assert second.template == "new_idea" and second.item_id != first.item_id
+
+
+def test_old_last_actions_without_message_id_use_time_only():
+    # 저장돼 있던 state의 last_actions에는 message_id가 없음 → 지금처럼 시간만 봄
+    pts = [point("msg_1-1", "투표는 라이브러리로", "하준"), point("msg_2-1", "회의록은 노션에", "지민")]
+    first = decide(12, points=pts, spoke=("u1", "u2"))
+    r = decide(13, points=pts, spoke=("u1", "u2"), done=[("new_idea", first.item_id)])
+    assert r.template == "new_idea" and r.item_id != first.item_id
 
 
 def test_cooldown_after_recent_action():

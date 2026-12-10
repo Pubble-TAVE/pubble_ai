@@ -110,13 +110,14 @@ class Processor:
                     message=msg, agenda_title=req.agenda_title, members=req.members, board=board,
                     points=points, clusters=clusters, stage=st.stage, open_vote=req.vote.status == "open",
                     participation=participation, last_actions=st.last_actions,
+                    vote_closed=req.vote.status == "closed",
                 )
                 action = Action(type=f.type, text=f.text, targets=f.targets,
                                 buttons=[Button(label=b, action=_BUTTON_ACTIONS.get(b, b)) for b in f.buttons])
                 stage = f.stage
                 if f.type != "none":
                     last_actions.append(LastAction(type=f.type, at=msg.sent_at, targets=f.targets,
-                                                   template=f.template, item_id=f.item_id))
+                                                   template=f.template, item_id=f.item_id, message_id=msg.id))
                 steps.facilitate = "ok"
             except Exception:
                 log.exception("진행 판단 실패: %s", msg.id)
