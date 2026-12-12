@@ -99,8 +99,10 @@ class Facilitator:
                 type="nudge" if silent else "message", template="midpoint", text=text,
                 targets=[m.id for m in silent])
 
-        # 신규에 반응 없음 (가장 오래된 것 하나)
-        for item in sorted(board.new, key=lambda i: _last_order(i.evidence)):
+        # 신규에 반응 없음 (가장 오래된 것 하나). 칸별 정리나 마무리 안내를 한 뒤에는 묻지 않음
+        # (정리 단계에서 새 아이디어 반응을 계속 물으면 흐름이 거꾸로 감. 12/12 dlg_0001 실행에서 마무리 안내 뒤 5번 나옴)
+        wrapping_up = said("sweep") or said("end")
+        for item in ([] if wrapping_up else sorted(board.new, key=lambda i: _last_order(i.evidence))):
             if now_order - _last_order(item.evidence) >= self.s.new_idea_wait and not said("new_idea", item.id):
                 candidates["new_idea"] = FacilitateResult(
                     type="message", template="new_idea", item_id=item.id,

@@ -139,6 +139,14 @@ def test_old_last_actions_without_message_id_use_time_only():
     assert r.template == "new_idea" and r.item_id != first.item_id
 
 
+def test_no_new_idea_nudge_after_wrap_up():
+    pts = [point("msg_1-1", "투표는 라이브러리로", "하준")]
+    assert decide(12, points=pts, spoke=("u1", "u2")).template == "new_idea"
+    # 칸별 정리와 마무리 안내를 한 뒤에는 반응 없는 신규가 있어도 묻지 않음
+    assert decide(12, points=pts, spoke=("u1", "u2"), done=[("sweep", None), ("end", None)]).type == "none"
+    assert decide(12, points=pts, spoke=("u1", "u2"), done=[("sweep", None)]).template != "new_idea"
+
+
 def test_cooldown_after_recent_action():
     recent = [LastAction(type="message", at=msg(14).sent_at - timedelta(minutes=2), template="midpoint")]
     req = BoardRequest.model_validate({"points": P_NEW})
