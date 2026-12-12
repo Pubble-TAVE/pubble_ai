@@ -60,6 +60,10 @@ def owner_in_evidence(owner_name: str, evidence: list[Evidence]) -> bool:
     NLI 모델은 담당자만 바꾼 문장을 가끔 통과시켜서 코드로 한 번 더 본다
     (12/8 비교: 담당자 바꾼 할 일 6개 중 1개를 모델이 0.64로 통과, 이 규칙은 6개 모두 거름).
     익명 메시지는 보낸 사람이 "익명"이라 이름이 직접 나와야 통과.
+
+    주의: 이름이 글에 들어 있는지를 부분 문자열로 본다. 이름이 한 글자면(예: "현") "현재", "현황판"처럼
+    다른 단어에 들어 있어도 통과할 수 있다. 지금 팀원 이름은 두 글자 이상이라 그대로 둔다.
+    걸러지지 않는 쪽(통과)으로만 틀려서, 틀려도 NLI 검증은 그대로 받는다.
     """
     return any(e.speaker == owner_name or owner_name in e.text for e in evidence)
 

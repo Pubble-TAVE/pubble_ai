@@ -211,9 +211,9 @@ class Writer:
                 if owner:  # 할 일: 앞 메시지를 같이 보고, 담당자는 코드로 한 번 더
                     premise = [valid[i] for i in _context_ids(evidence, order, self.todo_context)] + premise
                     if not owner_in_evidence(names[owner], premise):
-                        log.info("검증 탈락 (structure, 담당자 근거 없음): %s", text)
-                        dropped += 1
-                        continue
+                        # 내용은 맞고 담당자만 틀렸을 수 있어서 버리지 않고 맡은 사람이 없는 할 일처럼 요청으로
+                        log.info("담당자 근거 없음 → 요청으로 (structure): %s", text)
+                        kind, owner, due, verify_text = "요청", None, None, text
                 r = await self._verify("structure", verify_text, premise)
                 if not r.passed:
                     log.info("검증 탈락 (structure, score=%.2f, %s): %s", r.score, r.reason, text)
@@ -281,7 +281,9 @@ class Writer:
                 ev = [i for i in t.get("evidence", []) if i in valid]
                 context = _context_ids(ev, order, self.todo_context)  # 할 일: 앞 메시지를 같이 봄
                 if not owner_in_evidence(names[owner], [valid[i] for i in context + ev]):
-                    log.info("검증 탈락 (conclusion, 담당자 근거 없음): %s", t["task"])
+                    # 담당자가 없을 때처럼 미결 사항으로 (내용까지 버리지 않음)
+                    log.info("담당자 근거 없음 → 미결 사항으로 (conclusion): %s", t["task"])
+                    moved.append({"text": t.get("task", ""), "evidence": t.get("evidence", [])})
                     continue
                 item = {"text": t["task"], "evidence": t.get("evidence", []), "_context": context,
                         "_verify_text": _todo_sentence(t["task"], names[owner], t.get("due_text"))}

@@ -106,12 +106,14 @@ async def test_non_todo_point_checks_only_its_evidence():
     assert [e.message_id for e in v.calls[0][2]] == ["msg_4"]
 
 
-async def test_todo_with_wrong_owner_is_dropped():
+async def test_todo_with_wrong_owner_becomes_request():
     v = RecordingVerifier()
-    llm = structure_llm(point("디자인 시안 1차", type="할 일", stance="없음", owner="u3"))  # 하준은 말하지도, 이름도 안 나옴
-    r = await Writer(llm, verifier=v).structure(
+    llm = structure_llm(point("디자인 시안 1차", type="할 일", stance="없음", owner="u3", due_text="금요일까지"))
+    r = await Writer(llm, verifier=v).structure(  # 하준(u3)은 말하지도, 이름도 안 나옴
         structure_req(msg("msg_4", "u2", "제가 올릴게요"), [msg("msg_3", "u1", "시안 누가 올릴까요")]))
-    assert r.status == "skipped" and r.points == [] and not v.calls  # 모델까지 안 감
+    p = r.points[0]
+    assert (p.type, p.owner, p.due) == ("요청", None, None)  # 버리지 않고 맡은 사람 없는 요청으로
+    assert v.calls[0][1] == "디자인 시안 1차"  # 담당자 없이 내용만 검증
 
 
 async def test_conclusion_todo_uses_previous_messages_and_owner_rule():
@@ -126,6 +128,7 @@ async def test_conclusion_todo_uses_previous_messages_and_owner_rule():
                                                msg("msg_10", "u2", "넵 찾아서 올려둘게요")])
     r = await Writer(llm, verifier=v, conclusion_client=llm).conclusion(req)
     assert [t.owner_id for t in r.draft.todos] == ["u2"]  # 하준(u3)은 담당자 근거 없음
+    assert [x.text for x in r.draft.open_issues] == ["참고 링크 공유"]  # 버리지 않고 미결 사항으로
     assert [e.message_id for e in v.calls[0][2]] == ["msg_3", "msg_9", "msg_10"]
 
 
