@@ -245,3 +245,17 @@ def test_label_rules_match_reaction_guide_on_named_option():
     from app.services.reaction import GUIDE
     for s in ("여러 안 중 어느 안인지 이름을 말하면 짧아도 내용 있음", "앞 메시지에 안이 하나뿐이면 이름을 말해도 동의/반대"):
         assert s in generate.LABEL_RULES and s in GUIDE
+
+
+def test_label_rules_match_reaction_guide_on_opinion_only():
+    """사람을 지목해 의견만 묻는 말: 데이터 라벨 규칙과 반응 분류 프롬프트가 같은 기준 (잡담)."""
+    from app.services.reaction import GUIDE
+    s = "사람을 지목해도 의견만 구하면 잡담"
+    assert s in generate.LABEL_RULES and s in GUIDE
+
+
+def test_check_flags_agree_that_takes_task():
+    msg = lambda r, t: {"id": "msg_1", "speaker": "u1", "text": t, "reaction": r, "reply_to": None, "user_reply_to": None}
+    assert any("할 일을 맡는 말" in p for p in generate.check(ORDER, {"messages": [msg("동의", "넵 찾아서 올려둘게요")]}))
+    assert not any("할 일을 맡는 말" in p for p in generate.check(ORDER, {"messages": [msg("내용 있음", "넵 찾아서 올려둘게요")]}))
+    assert not any("할 일을 맡는 말" in p for p in generate.check(ORDER, {"messages": [msg("동의", "넵 좋아요")]}))

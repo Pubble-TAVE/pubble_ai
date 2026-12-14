@@ -5,6 +5,7 @@ messages(+ reaction, reply_to, user_reply_to), intended_points, stages, outcome
 """
 import json
 import random
+import re
 
 SYSTEM = """너는 한국 대학생, 직장인 팀의 채팅방 대화를 그대로 재현하는 작가다.
 규칙:
@@ -20,6 +21,7 @@ SYSTEM = """너는 한국 대학생, 직장인 팀의 채팅방 대화를 그대
 LABEL_RULES = """메시지마다 붙일 라벨:
 - reaction: 내용 있음 / 동의 / 반대 / 확인 / 잡담 (이 5개 중 하나만. 질문, 요청도 내용 있음)
   - 잡담 = 현황판에 올릴 안건 내용이 없는 메시지 (농담, 웃음, 진행 발언 "자유롭게 의견 주세요", 쪼개진 꼬리 줄)
+  - 진행 발언: "다른 분들도 의견 주세요"처럼 흐름만 넘기는 말. 사람을 지목해도 의견만 구하면 잡담
   - "저도요", "ㅇㅋ", "좋아요", "+1" → 동의. "ㄴㄴ", "그건 좀.." → 반대
   - 동의나 반대에 말이 덧붙으면: 앞 말을 되풀이하거나 감탄만 하면 동의/반대, 새 이유나 새 안이 있으면 내용 있음
     (맞장구에 앞 말을 반복하면 동의, 맞장구 뒤에 해결 방향을 붙이면 내용 있음, 거절 뒤에 이유를 붙이면 내용 있음)
@@ -63,6 +65,7 @@ outcome은 실제로 쓴 대화 내용 그대로 적는다:
 
 
 # 규칙에 든 예시 문장 중 대화에 그대로 나오면 베낀 것 (실제로도 흔한 말 "ㅇㅋ", "제가 할게요", "자유롭게 의견 주세요"는 뺌)
+TAKES_TASK = re.compile(r"(할게요|올릴게요|올려둘게요|볼게요|드릴게요|하겠습니다|해올게요|맡을게요)")  # 수락에 할 일이 붙음
 EXAMPLES = ["그러게요 양이 많네요", "맞아요 조절이 필요해 보여요", "준비 기간이 너무 짧아요", "또 기능 추가요?"]
 
 
@@ -226,6 +229,8 @@ def check(order: dict, dialog: dict) -> list[str]:
         copied = [e for e in EXAMPLES if e in (m.get("text") or "")]
         if copied:
             problems.append(f"{m.get('id')}: 프롬프트 예시 문장을 그대로 씀 ({copied[0]})")
+        if m.get("reaction") in ("동의", "확인") and TAKES_TASK.search(m.get("text") or ""):
+            problems.append(f"{m.get('id')}: {m['reaction']}인데 할 일을 맡는 말 (내용 있음이어야 함)")
         own = names.get(m.get("speaker"))
         if m.get("name") and own and m["name"] != own:
             problems.append(f"{m.get('id')}: name {m['name']}이 speaker {m.get('speaker')}({own})와 다름")
