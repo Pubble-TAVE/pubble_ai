@@ -41,6 +41,7 @@ SITUATIONS = [
     "같은 안을 다르게 부르기 (예: 4B 모델 / 큰 쪽)",
     "안건과 관계없는 이야기로 잠깐 빠짐",
 ]
+VOTE_RATIO = 0.6  # 선택 안건 중 투표가 나오는 비율 (MVP: Pubble이 제안한 투표만. 사람이 직접 열기는 없음, 11/28)
 ENDINGS = [("결론과 할 일까지", 50), ("미결 사항이 남음", 30), ("결론 없이 끝남", 20)]
 
 
@@ -54,7 +55,7 @@ def make_order(rng: random.Random, idx: int) -> dict:
     n_members = rng.randint(4, 8)
     names = rng.sample(NAMES, n_members)
     start = datetime(2026, 11, 2, 20, 0) + timedelta(days=rng.randint(0, 40), hours=rng.randint(-10, 3))
-    return {
+    order = {
         "id": f"dlg_{idx:04d}",
         "form": form,
         "kind": _pick(rng, KINDS),
@@ -69,6 +70,9 @@ def make_order(rng: random.Random, idx: int) -> dict:
         "ending": _pick(rng, ENDINGS),
         "reply_ratio": rng.choice([10, 20, 30, 40]),
     }
+    # 투표 여부는 따로 정함 (rng를 더 쓰면 같은 seed의 기존 주문서가 바뀌므로)
+    order["vote"] = form == "선택" and random.Random(f"vote:{idx}:{order['agenda']}").random() < VOTE_RATIO
+    return order
 
 
 def make_orders(n: int, seed: int = 0, start: int = 1) -> list[dict]:

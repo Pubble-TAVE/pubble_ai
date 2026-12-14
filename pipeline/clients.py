@@ -29,7 +29,7 @@ class UsageLog:
 
 
 class ClaudeCaller:
-    def __init__(self, model: str, effort: str, api_key: str | None = None, max_tokens: int = 8000):
+    def __init__(self, model: str, effort: str, api_key: str | None = None, max_tokens: int = 32000):  # 8000이면 긴 대화의 묶음이 잘려 JSON이 깨졌음 (생각 토큰 포함)
         from anthropic import AsyncAnthropic
 
         self.model, self.effort, self.max_tokens = model, effort, max_tokens
@@ -49,6 +49,8 @@ class ClaudeCaller:
             cache_read_tokens=getattr(u, "cache_read_input_tokens", 0) or 0,
             cache_write_tokens=getattr(u, "cache_creation_input_tokens", 0) or 0,
         ))
+        if resp.stop_reason == "max_tokens":
+            print(f"{step}: max_tokens({self.max_tokens})에 걸려 답이 잘림")
         text = "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
         return _FENCE.sub("", text.strip()).strip()
 

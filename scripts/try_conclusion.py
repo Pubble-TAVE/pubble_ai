@@ -17,6 +17,7 @@ from app.services import prompts
 from app.services.teacher_guides import teacher_system
 from pipeline.clients import ClaudeCaller, UsageLog
 from pipeline.cost import report
+from pipeline.generate import vote_result
 from pipeline.label import _evidence_ids, to_messages
 from dotenv import load_dotenv
 
@@ -30,7 +31,8 @@ def fmt(outcome: dict | None, names: dict) -> str:
     lines = [f"- 결론: {d['text'] if d else '(합의 없음)'}"]
     for t in outcome.get("todos") or []:
         due = t.get("due_text") or t.get("due") or "마감 없음"
-        lines.append(f"- 할 일: {t.get('task')} / {names.get(t.get('owner_id'), t.get('owner_id'))} / {due}")
+        owner = t.get("owner_id") or t.get("owner")  # 결론은 owner_id, 생성 결과(의도한 결말)는 owner
+        lines.append(f"- 할 일: {t.get('task')} / {names.get(owner, owner)} / {due}")
     for o in outcome.get("open_issues") or []:
         lines.append(f"- 미결: {o['text']}")
     for f in outcome.get("flow") or []:
@@ -51,7 +53,7 @@ async def one(f: Path, claude, log, sem):
         board = BoardResponse.model_validate(board_json)
         ev = _evidence_ids(board_json)
         user = prompts.conclusion(order["agenda"], members, board, [m for m in msgs if m.id in ev],
-                                  msgs[-1].sent_at.date(), [])
+                                  msgs[-1].sent_at.date(), [], vote_result(dialog))
         raw = await claude.call("conclusion", teacher_system(prompts.SYSTEM, "conclusion"), user, log)
         try:
             got = fmt(json.loads(raw), names)

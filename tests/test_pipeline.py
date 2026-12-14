@@ -155,5 +155,107 @@ def test_check_points_owner_must_be_one_member():
 def test_label_rules_match_reaction_guide_on_addons():
     """동의, 반대에 말이 덧붙은 경우: 데이터 라벨 규칙은 반응 분류 프롬프트(app/services/reaction.py GUIDE)와 같은 기준이어야 평가가 맞음."""
     from pipeline.generate import LABEL_RULES
-    for s in ("새 이유나 새 안이 있으면 내용 있음", "맞아요 조절이 필요해 보여요"):
+    for s in ("새 이유나 새 안이 있으면 내용 있음", "앞 말을 반복하면 동의"):  # 예시 문장은 생성 프롬프트에 안 둠 (베낌)
         assert s in LABEL_RULES
+
+
+def test_tidy_follows_reaction_chains():
+    order = {"id": "dlg_x", "reply_ratio": 100}
+    r = lambda i, reaction, to, user=None: {"id": f"msg_{i}", "reaction": reaction, "reply_to": to, "user_reply_to": user}
+    msgs = [r(1, "내용 있음", None), r(2, "동의", "msg_1"), r(3, "동의", "msg_2"), r(4, "동의", "msg_3"),
+            r(5, "반대", "msg_1"), r(6, "동의", "msg_5"),           # "ㄴㄴ"에 "ㅇㅋ" → 그대로
+            r(7, "잡담", None), r(8, "확인", "msg_7"),              # "고생하셨어요"에 "고생하셨습니다" → 잡담
+            r(9, "동의", "msg_2", user="msg_2")]                   # 답장으로 반응을 직접 고름 → 그대로
+    out = {m["id"]: m for m in generate.tidy(order, {"messages": msgs})["messages"]}
+    assert out["msg_3"]["reply_to"] == "msg_1" and out["msg_4"]["reply_to"] == "msg_1"
+    assert out["msg_6"]["reaction"] == "동의" and out["msg_6"]["reply_to"] == "msg_5"  # 반대는 따라가지 않음
+    assert out["msg_8"]["reaction"] == "잡담" and out["msg_8"]["reply_to"] is None
+    assert out["msg_9"]["reply_to"] == "msg_2"
+
+
+def test_check_flags_speaker_calling_self():
+    msgs = [{"id": "msg_1", "speaker": "u1", "text": "다은님은 A안이시군요. 지민님은요?", "reaction": "내용 있음",
+             "reply_to": None, "user_reply_to": None}]
+    assert any("자기 이름을 지민님으로" in p for p in generate.check(ORDER, {"messages": msgs}))
+
+
+async def test_cluster_retries_broken_json():
+    class Broken(FakeClaude):
+        n = 0
+
+        async def call(self, step, system, user, log):
+            if step == "cluster":
+                Broken.n += 1
+                if Broken.n == 1:
+                    return '{"clusters": [{id: c1}]}'
+                return json.dumps({"clusters": [{"id": "c1", "points": [{"id": "msg_2-1", "relation": "같음"}]}]})
+            if step == "structure" and "[msg_2]" in user.split("새 메시지:")[1]:
+                return json.dumps({"points": [{"text": "시안은 금요일이 좋음", "type": "의견", "stance": "찬성",
+                                               "target": "시안", "evidence": ["msg_2"]}]})
+            return await super().call(step, system, user, log)
+
+    labels = await label_dialog(ORDER, DIALOG, Broken(), UsageLog())
+    assert Broken.n == 2 and labels["clusters"]["problems"] == []
+    assert labels["clusters"]["clusters"][0]["points"][0]["id"] == "msg_2-1"
+
+
+def test_tidy_turns_reacted_objection_into_content():
+    order = {"id": "dlg_x", "reply_ratio": 100}
+    msgs = [{"id": "msg_1", "reaction": "내용 있음", "reply_to": None, "user_reply_to": None},
+            {"id": "msg_2", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None},   # "개발 범위 너무 늘어날 듯"
+            {"id": "msg_3", "reaction": "동의", "reply_to": "msg_2", "user_reply_to": None},
+            {"id": "msg_4", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None}]   # 반응 없는 반대는 그대로
+    out = {m["id"]: m for m in generate.tidy(order, {"messages": msgs})["messages"]}
+    assert out["msg_2"]["reaction"] == "내용 있음" and out["msg_2"]["reply_to"] is None
+    assert out["msg_3"]["reply_to"] == "msg_2"
+    assert out["msg_4"]["reaction"] == "반대"
+
+
+def test_check_flags_copied_prompt_examples():
+    msgs = [{"id": "msg_1", "speaker": "u1", "text": "그러게요 양이 많네요", "reaction": "동의", "reply_to": None,
+             "user_reply_to": None}]
+    assert any("예시 문장을 그대로" in p for p in generate.check(ORDER, {"messages": msgs}))
+
+
+def test_ending_mismatch():
+    dialog = {"outcome": {"decision": None}}
+    assert generate.ending_mismatch(dialog, json.dumps({"decision": {"text": "B안으로 결정"}})) == "의도한 결정 없음 / 결론 B안으로 결정"
+    assert generate.ending_mismatch(dialog, json.dumps({"decision": None})) is None
+    assert generate.ending_mismatch(dialog, "깨진 JSON") is None
+
+
+def test_vote_orders_and_check():
+    orders = make_orders(40, seed=3)
+    assert any(o["vote"] for o in orders) and all(not o["vote"] for o in orders if o["form"] != "선택")
+    assert "투표: 이 대화에는 투표가 나온다" in generate.prompt(next(o for o in orders if o["vote"]))
+    order = {**ORDER, "vote": True}
+    ok = {"options": ["A", "B"], "opened_after": "msg_1", "closed_after": "msg_2", "result": {"A": 2, "B": 1}}
+    assert generate.check_vote(order, {"vote": ok}, {"msg_1", "msg_2"}) == []
+    assert generate.vote_result({"vote": ok}) == {"A": 2, "B": 1}
+    bad = {**ok, "closed_after": "msg_9", "result": {"A": 3, "C": 1}}
+    problems = generate.check_vote(order, {"vote": bad}, {"msg_1", "msg_2"})
+    assert any("없는 메시지 msg_9" in p for p in problems) and any("선택지 밖" in p for p in problems)
+    assert any("팀원 수보다" in p for p in problems)
+    assert generate.check_vote(order, {}, set()) == ["vote 없음 또는 선택지 2개 미만"]
+    assert generate.vote_result({"vote": {**ok, "closed_after": None}}) is None  # 안 끝난 투표
+
+
+def test_label_rules_match_reaction_guide_on_named_option():
+    """어느 안인지 이름을 말한 동의: 데이터 라벨 규칙과 반응 분류 프롬프트가 같은 기준."""
+    from app.services.reaction import GUIDE
+    for s in ("여러 안 중 어느 안인지 이름을 말하면 짧아도 내용 있음", "앞 메시지에 안이 하나뿐이면 이름을 말해도 동의/반대"):
+        assert s in generate.LABEL_RULES and s in GUIDE
+
+
+def test_label_rules_match_reaction_guide_on_opinion_only():
+    """사람을 지목해 의견만 묻는 말: 데이터 라벨 규칙과 반응 분류 프롬프트가 같은 기준 (잡담)."""
+    from app.services.reaction import GUIDE
+    s = "사람을 지목해도 의견만 구하면 잡담"
+    assert s in generate.LABEL_RULES and s in GUIDE
+
+
+def test_check_flags_agree_that_takes_task():
+    msg = lambda r, t: {"id": "msg_1", "speaker": "u1", "text": t, "reaction": r, "reply_to": None, "user_reply_to": None}
+    assert any("할 일을 맡는 말" in p for p in generate.check(ORDER, {"messages": [msg("동의", "넵 찾아서 올려둘게요")]}))
+    assert not any("할 일을 맡는 말" in p for p in generate.check(ORDER, {"messages": [msg("내용 있음", "넵 찾아서 올려둘게요")]}))
+    assert not any("할 일을 맡는 말" in p for p in generate.check(ORDER, {"messages": [msg("동의", "넵 좋아요")]}))

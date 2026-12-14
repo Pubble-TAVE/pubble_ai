@@ -25,6 +25,27 @@ from dotenv import load_dotenv
 load_dotenv()  # 프로젝트 폴더의 .env를 읽음. 이미 set으로 넣은 값이 있으면 그게 우선
 
 
+GEN_TRIES = 3
+
+
+async def generate_once(order, gemini, log: UsageLog):
+    """대화 하나 생성 (짧게 끝나면 최대 2번 이어 쓰기). JSON이 깨지면 (None, raw)."""
+    raw = await gemini.call("generate", generate.SYSTEM, generate.prompt(order), log)
+    try:
+        dialog = generate.parse(raw)
+    except json.JSONDecodeError:
+        return None, raw
+    for _ in range(2):
+        if not generate.too_short(order, dialog):
+            break
+        more_raw = await gemini.call("generate", generate.SYSTEM, generate.continue_prompt(order, dialog), log)
+        try:
+            dialog = generate.merge(dialog, generate.parse(more_raw))
+        except json.JSONDecodeError:
+            break
+    return dialog, raw
+
+
 async def one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageLog, sem: asyncio.Semaphore):
     try:
         await _one(order, out, reuse, gemini, claude, log, sem)
@@ -37,25 +58,24 @@ async def _one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageL
         if reuse and (reuse / f"{order['id']}.json").exists():
             saved = json.loads((reuse / f"{order['id']}.json").read_text(encoding="utf-8"))
             order, dialog = saved["order"], saved["dialog"]
+            dialog = generate.tidy(order, dialog)
+            problems = generate.check(order, dialog)
         else:
-            raw = await gemini.call("generate", generate.SYSTEM, generate.prompt(order), log)
-            try:
-                dialog = generate.parse(raw)
-            except json.JSONDecodeError:
+            for attempt in range(GEN_TRIES):  # 형식 검사에 걸리면 생성부터 다시 (생성은 싸고, 버리면 그 주문서를 잃음)
+                dialog, raw = await generate_once(order, gemini, log)
+                if dialog is None:
+                    problems = ["생성 JSON 깨짐"]
+                    continue
+                dialog = generate.tidy(order, dialog)
+                problems = generate.check(order, dialog)
+                if not problems:
+                    break
+                print(f"{order['id']}: 다시 생성 ({attempt + 1}/{GEN_TRIES}, {problems[0]})")
+            if dialog is None:
                 (out / f"{order['id']}.json").write_text(json.dumps({"order": order, "raw": raw}, ensure_ascii=False),
                                                          encoding="utf-8")
                 print(f"{order['id']}: 생성 JSON 깨짐")
                 return
-            for _ in range(2):  # 짧게 끝나면 최대 2번 이어 쓰기
-                if not generate.too_short(order, dialog):
-                    break
-                more_raw = await gemini.call("generate", generate.SYSTEM, generate.continue_prompt(order, dialog), log)
-                try:
-                    dialog = generate.merge(dialog, generate.parse(more_raw))
-                except json.JSONDecodeError:
-                    break
-        dialog = generate.tidy(order, dialog)
-        problems = generate.check(order, dialog)
         (out / f"{order['id']}.json").write_text(json.dumps(  # 라벨 전에 대화부터 저장 (라벨이 실패해도 --reuse 가능)
             {"order": order, "dialog": dialog, "problems": problems}, ensure_ascii=False, indent=1), encoding="utf-8")
         if problems:  # 형식 검사에 걸린 대화는 학습에 안 쓰므로 라벨 비용을 쓰지 않음
@@ -64,13 +84,14 @@ async def _one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageL
         labels = await label_dialog(order, dialog, claude, log)
         bad = sum(1 for e in labels.get("structure", {}).values() if e["problems"])
         bad_cluster = len(labels.get("clusters", {}).get("problems", []))
+        mismatch = generate.ending_mismatch(dialog, labels.get("conclusion", {}).get("raw"))
         (out / f"{order['id']}.json").write_text(json.dumps(
-            {"order": order, "dialog": dialog, "problems": problems, "labels": labels}, ensure_ascii=False, indent=1),
-            encoding="utf-8")
+            {"order": order, "dialog": dialog, "problems": problems, "labels": labels, "ending_mismatch": mismatch},
+            ensure_ascii=False, indent=1), encoding="utf-8")
         s = generate.stats(dialog)
         print(f"{order['id']}: 메시지 {len(dialog.get('messages', []))}개, 생성 문제 {len(problems)}, 구조화 탈락 {bad}, "
               f"묶음 문제 {bad_cluster} | 동의 {s['동의']} 반대 {s['반대']} 확인 {s['확인']}, "
-              f"답장 {s['답장']}, 대상 없음 {s['대상 없음']}")
+              f"답장 {s['답장']}, 대상 없음 {s['대상 없음']}" + (f" | 결말 어긋남: {mismatch}" if mismatch else ""))
 
 
 async def main(a):

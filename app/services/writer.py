@@ -259,11 +259,15 @@ class Writer:
         if _board_empty(req.board):
             return ConclusionResponse(status=WriteStatus.skipped)
         valid = _evidence_map(req.evidence_messages, req.members)
+        if req.vote_result:  # 투표 결과도 근거로 씀 (검증은 "투표 결과: A 4표, B 1표" 문장 기준)
+            valid[prompts.VOTE_ID] = Evidence(message_id=prompts.VOTE_ID, speaker="투표",
+                                              text="투표 결과: " + prompts.vote_counts(req.vote_result))
         order = [m.id for m in req.evidence_messages]
         names = {m.id: m.name for m in req.members}
         existing = {t.id for t in req.existing_todos}
         prompt = prompts.conclusion(
-            req.agenda_title, req.members, req.board, req.evidence_messages, req.base_date, req.existing_todos
+            req.agenda_title, req.members, req.board, req.evidence_messages, req.base_date, req.existing_todos,
+            req.vote_result,
         )
 
         async def post(d):

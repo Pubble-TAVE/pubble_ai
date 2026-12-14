@@ -99,3 +99,4 @@ class SummaryIn(Scope):
 
 class ConclusionIn(SummaryIn):
     existing_todos: list[AssignedTodo] = Field(default_factory=list, description="이미 할당된 할 일 (다시 만들지 않음)")
+    vote: Vote = Field(default_factory=Vote, description="이 안건의 투표. 마감(closed)이고 result가 있으면 결론에 반영")
