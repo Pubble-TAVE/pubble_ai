@@ -29,7 +29,7 @@ async def lifespan(app: FastAPI):
         primary, fallback, claude = build_clients(s)
         app.state.writer = Writer(
             primary, fallback, max_retries=s.max_retries, verify_timeout=s.verify_timeout,
-            conclusion_client=claude,
+            conclusion_client=claude, todo_context=s.verify_todo_context,
             verifier=build_verifier(s.verifier, s.verify_model, s.verify_threshold, s.verify_check_numbers),
         )
         app.state.processor = Processor(

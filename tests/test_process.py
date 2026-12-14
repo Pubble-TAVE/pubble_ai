@@ -200,12 +200,14 @@ def test_vote_and_buttons_format():
     class Fixed:
         def decide(self, **kw):
             assert kw["open_vote"] is True  # vote.status open → 진행 규칙에는 열린 투표 있음
+            assert kw["vote_closed"] is False  # 마감은 closed일 때만
             return FacilitateResult(type="message", template="end", text="마무리할까요?", buttons=["종료", "투표 열기"])
 
     req = ProcessRequest(**{**SCOPE, "agenda_title": "범위", "members": MEMBERS, "message": msg("msg_1", "u1", "ㅋㅋ"),
                             "vote": {"status": "open"}})
     r = asyncio.run(Processor(Writer(FakeLLM(), fallback=None), facilitator=Fixed()).process(req))
     assert [(b.label, b.action) for b in r.action.buttons] == [("종료", "end"), ("투표 열기", "open_vote")]
+    assert r.state.last_actions[-1].message_id == "msg_1"  # 멘트를 한 메시지 (메시지 수 간격 계산용)
 
 
 def test_app_has_route():
