@@ -5,6 +5,7 @@
 - 상황 요약은 25, 50, 75, 100% 시점에 현황판을 코드(app/services/board.py)로 계산하고 그걸 입력으로
 """
 import json
+import re
 from datetime import datetime
 
 from app.schemas.board import BoardResponse
@@ -42,6 +43,25 @@ def to_messages(dialog: dict) -> list[Message]:
                 anonymous=bool(m.get("anonymous")), user_reply_to=m.get("user_reply_to"))
         for m in dialog["messages"]
     ]
+
+
+def fix_point(p: dict) -> dict:
+    """선생이 자주 하는 형식 실수를 고친다 (12-15 검수).
+    - evidence에 포인트 ID(msg_7-3)를 쓰면 메시지 ID(msg_7)로
+    - stance 반대인데 text 끝에 "반대"를 붙이면("A안 반대") 떼기 (그대로 두면 반대의 반대로 읽힘)
+    """
+    if not isinstance(p, dict):
+        return p
+    p = dict(p)
+    if isinstance(p.get("evidence"), list):
+        p["evidence"] = list(dict.fromkeys(re.sub(r"^(msg_\d+)-\d+$", r"\1", e) if isinstance(e, str) else e
+                                           for e in p["evidence"]))
+    text = p.get("text")
+    if p.get("stance") == "반대" and isinstance(text, str):
+        stripped = re.sub(r"\s*(에\s*)?반대(함|합니다)?$", "", text).strip()
+        if stripped and stripped != text:
+            p["text"] = stripped
+    return p
 
 
 def check_points(points, valid_ids: set[str], open_ids: set[str], member_ids: set[str] | None = None) -> list[str]:
@@ -87,7 +107,7 @@ async def label_dialog(order: dict, dialog: dict, claude, log: UsageLog, recent_
         raw = await claude.call("structure", system, user, log)
         entry = {"user": user, "raw": raw, "points": [], "problems": []}
         try:
-            pts = json.loads(raw)["points"]
+            pts = [fix_point(p) for p in json.loads(raw)["points"]]
             entry["problems"] = check_points(pts, {r.id for r in [*recent, m]}, set(open_items), set(names))
         except (json.JSONDecodeError, KeyError, TypeError) as e:
             pts, entry["problems"] = [], [f"JSON 문제: {e}"]

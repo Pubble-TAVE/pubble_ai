@@ -6,6 +6,8 @@
 
 - --reuse: 이미 생성한 대화를 다시 써서 정리(tidy)와 라벨만 다시 (생성 비용 안 듦). 폴더의 대화 전부, --n/--seed 무시
     python -m scripts.make_dialogs --reuse data/raw/test50_s1000 --out data/raw/test50_s1000_r1215
+- --split test: 시험용 전용 안건으로 (학습용과 안건이 안 겹침)
+- 반응 라벨은 Claude가 대화 전체를 보고 다시 붙임 (pipeline/react_label.py). 생성 LLM 라벨은 gen_reaction에 남김
 - --resume: 같은 --n/--seed/--start/--out으로 다시 돌리면 아직 생성 안 된 주문서만 생성
 - --start: 대화 번호 시작 (학습용과 시험용 id가 안 겹치게. 예: 학습 300개는 --seed 3000 --start 1001)
 - 결과: 대화마다 {id}.json (주문서, 대화, 형식 검사, 라벨), usage.jsonl, cost.md
@@ -23,6 +25,7 @@ from pipeline import generate
 from pipeline.clients import ClaudeCaller, GeminiCaller, UsageLog
 from pipeline.cost import report
 from pipeline.label import label_dialog
+from pipeline import react_label
 from pipeline.orders import make_orders
 from dotenv import load_dotenv
 
@@ -83,6 +86,11 @@ async def _one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageL
                 return
         (out / f"{order['id']}.json").write_text(json.dumps(  # 라벨 전에 대화부터 저장 (라벨이 실패해도 --reuse 가능)
             {"order": order, "dialog": dialog, "problems": problems}, ensure_ascii=False, indent=1), encoding="utf-8")
+        if not problems:  # 반응은 Claude가 다시 붙임 (생성 LLM 반응 라벨은 틀린 게 많음, 12-15). 그 뒤 정리, 검사 다시
+            dialog, problems = await react_label.relabel(order, dialog, claude, log)
+            if not problems:
+                dialog = generate.tidy(order, dialog)
+                problems = generate.check(order, dialog)
         if problems:  # 형식 검사에 걸린 대화는 학습에 안 쓰므로 라벨 비용을 쓰지 않음
             print(f"{order['id']}: 버림 (생성 문제 {len(problems)}: {problems[0]})")
             return
@@ -96,7 +104,7 @@ async def _one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageL
         s = generate.stats(dialog)
         print(f"{order['id']}: 메시지 {len(dialog.get('messages', []))}개, 생성 문제 {len(problems)}, 구조화 탈락 {bad}, "
               f"묶음 문제 {bad_cluster} | 동의 {s['동의']} 반대 {s['반대']} 확인 {s['확인']}, "
-              f"답장 {s['답장']}, 대상 없음 {s['대상 없음']}" + (f" | 결말 어긋남: {mismatch}" if mismatch else ""))
+              f"답장 {s['답장']}, 대상 없음 {s['대상 없음']}, 반응 바뀜 {react_label.changed(dialog)}" + (f" | 결말 어긋남: {mismatch}" if mismatch else ""))
 
 
 async def main(a):
@@ -110,7 +118,7 @@ async def main(a):
     if a.reuse:  # 저장된 주문서를 그대로 (seed, start를 몰라도 됨)
         orders = [json.loads(f.read_text(encoding="utf-8"))["order"] for f in sorted(Path(a.reuse).glob("dlg_*.json"))]
     else:
-        orders = make_orders(a.n, seed=a.seed, start=a.start)
+        orders = make_orders(a.n, seed=a.seed, start=a.start, split=a.split)
         if a.resume:  # 중간에 끊긴 실행 이어 하기: 대화가 이미 생성된 주문서는 건너뜀 (라벨 실패는 --reuse로 따로)
             done = {f.stem for f in out.glob("dlg_*.json") if "dialog" in json.loads(f.read_text(encoding="utf-8"))}
             orders = [o for o in orders if o["id"] not in done]
@@ -130,6 +138,7 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--start", type=int, default=1)
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--split", choices=["train", "test"], default="train")  # test: 시험용 전용 안건
     ap.add_argument("--effort", default=os.getenv("CLAUDE_EFFORT", "medium"))
     ap.add_argument("--claude-model", default=os.getenv("CLAUDE_MODEL", "claude-haiku-5-5"))
     ap.add_argument("--gemini-model", default=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"))
