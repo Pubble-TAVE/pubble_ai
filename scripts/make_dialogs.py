@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 from dataclasses import asdict
 from pathlib import Path
 
@@ -24,7 +25,8 @@ from pipeline.label import label_dialog
 from pipeline.orders import make_orders
 from dotenv import load_dotenv
 
-load_dotenv()  # 프로젝트 폴더의 .env를 읽음. 이미 set으로 넣은 값이 있으면 그게 우선
+load_dotenv()
+sys.stdout.reconfigure(encoding="utf-8")  # 윈도우 콘솔(cp949)에서 "—" 같은 문자 출력하다 죽지 않게  # 프로젝트 폴더의 .env를 읽음. 이미 set으로 넣은 값이 있으면 그게 우선
 
 
 GEN_TRIES = 3

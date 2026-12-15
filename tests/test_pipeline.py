@@ -287,3 +287,13 @@ def test_orders_start_keeps_ids_apart():
     plain = make_orders(3, seed=5)
     assert [{k: v for k, v in o.items() if k != "vote_split"} for o in plain] == \
            [{k: v for k, v in o.items() if k != "vote_split"} for o in make_orders(3, seed=5)]
+
+
+def test_tidy_turns_task_taking_agree_into_content():
+    order = {"id": "dlg_x", "reply_ratio": 100}
+    msgs = [{"id": "msg_1", "reaction": "내용 있음", "reply_to": None, "user_reply_to": None, "text": "자료 누가 정리해요?"},
+            {"id": "msg_2", "reaction": "동의", "reply_to": "msg_1", "user_reply_to": None, "text": "넵 제가 할게요"}]
+    out = generate.tidy(order, {"messages": msgs})["messages"]
+    assert out[1]["reaction"] == "내용 있음" and out[1]["reply_to"] is None
+    assert not any("할 일을 맡는 말" in p for p in generate.check({**ORDER, "n_messages": 2}, {"messages": [
+        {**m, "speaker": "u1"} for m in out]}))

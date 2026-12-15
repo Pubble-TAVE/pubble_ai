@@ -173,6 +173,7 @@ def tidy(order: dict, dialog: dict) -> dict:
       따라간 끝이 잡담이면 그 반응도 잡담 ("고생하셨습니다" → "ㅇㅋ")
     - 다른 반응이 달린 반대 메시지는 내용 있음으로 (이유가 있는 반대라서 남들이 거기에 반응함.
       생성 LLM이 "~해서 안 될 듯" 같은 이유 있는 반대를 반대로 붙이는 경우가 많음)
+    - 할 일을 맡는 동의·확인("넵 제가 할게요")은 내용 있음으로 (TAKES_TASK. 다시 생성해도 같은 실수가 반복돼서 고쳐 씀)
     - 이유가 붙은 반대("ㄴㄴ 일정이 너무 빠듯해요")는 내용 있음으로 (REASON에 걸리는 말. 이유 없이 거절만 하면 반대)
     - 답장(user_reply_to)이 주문서 비율보다 많으면 넘는 만큼 user_reply_to만 지움.
       reply_to(정답 대상)는 그대로라 '답장 기능을 안 쓴 메시지'가 될 뿐 라벨은 맞음
@@ -184,6 +185,9 @@ def tidy(order: dict, dialog: dict) -> dict:
             m["reaction"] = "내용 있음"
         if m.get("reaction") not in REPLY_REACTIONS:
             m["reply_to"] = None
+    for m in msgs:
+        if m.get("reaction") in ("동의", "확인") and TAKES_TASK.search(m.get("text") or ""):
+            m["reaction"], m["reply_to"] = "내용 있음", None
     reacted_to = {m.get("reply_to") for m in msgs if m.get("reaction") in REPLY_REACTIONS}
     for m in msgs:
         if m.get("reaction") == "반대" and (m.get("id") in reacted_to or REASON.search(m.get("text") or "")):
