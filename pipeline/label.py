@@ -30,11 +30,14 @@ CLUSTER_SYSTEM = prompts.SYSTEM + """
 - 조건부는 같음으로 묶는다 (반대가 아님).
 - 같은 안에 찬성하는 의견은 이유나 표현이 달라도 그 안의 묶음에 같음으로 넣는다.
   예: "B안 선택", "B안이 더 깔끔함", "B안 가독성이 유입에 도움"은 한 묶음. "4B 모델 유지"와 "큰 쪽으로 가기"도 한 묶음.
+- 먼저 대화에 나온 안을 정리한다. 같은 안을 다르게 부른 이름(약칭, 번호, "큰 쪽", "1번")은 하나의 안이다.
+  묶음마다 option에 그 안 이름을 쓰고, 그 안에 대한 포인트만 넣는다.
+- 주제(target)가 다른 포인트는 비슷한 단어가 있어도 묶지 않는다. 정보는 같은 사실을 말할 때만 묶는다.
 - 묶기 전에 target이 같거나 비슷한 포인트끼리 먼저 비교한다. 혼자인 포인트는 정말 다른 안이나 다른 사실일 때만 자기 묶음 하나로 둔다.
 - 안건과 관계없는 포인트는 off_topic.
 - 질문, 요청, 할 일은 묶지 않는다 (입력에 없음).
 - 같은 일의 진행 상황이 바뀐 정보("보고서 마무리 중" → "보고서 다 됐음")는 같은 묶음에 넣지 않는다. 각자 따로 둔다 (같음으로 묶으면 옛 상태가 대표로 보임).
-출력 형식: {"clusters": [{"id": "c1", "points": [{"id": "msg_3-2", "relation": "같음"}]}], "off_topic": ["msg_9-1"]}"""
+출력 형식: {"clusters": [{"id": "c1", "option": "안 이름", "points": [{"id": "msg_3-2", "relation": "같음"}]}], "off_topic": ["msg_9-1"]}"""
 
 
 def to_messages(dialog: dict) -> list[Message]:
@@ -108,7 +111,8 @@ async def label_dialog(order: dict, dialog: dict, claude, log: UsageLog, recent_
         entry = {"user": user, "raw": raw, "points": [], "problems": []}
         try:
             pts = [fix_point(p) for p in json.loads(raw)["points"]]
-            entry["problems"] = check_points(pts, {r.id for r in [*recent, m]}, set(open_items), set(names))
+            ok_ids = {r.id for r in [*recent, m]} | {k.rsplit("-", 1)[0] for k in open_items}  # 답한 질문·요청 메시지도 근거로 허용
+            entry["problems"] = check_points(pts, ok_ids, set(open_items), set(names))
         except (json.JSONDecodeError, KeyError, TypeError) as e:
             pts, entry["problems"] = [], [f"JSON 문제: {e}"]
         if not entry["problems"]:
