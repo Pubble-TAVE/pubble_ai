@@ -265,10 +265,13 @@ def test_tidy_turns_objection_with_reason_into_content():
     order = {"id": "dlg_x", "reply_ratio": 100}
     msgs = [{"id": "msg_1", "reaction": "내용 있음", "reply_to": None, "user_reply_to": None, "text": "금요일 배포 어때요"},
             {"id": "msg_2", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None, "text": "ㄴㄴ 일정이 너무 빠듯해요"},
-            {"id": "msg_3", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None, "text": "아니요 그건 안 됩니다 ㅠㅠ"}]
+            {"id": "msg_3", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None, "text": "아니요 그건 안 됩니다 ㅠㅠ"},
+            {"id": "msg_4", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None, "text": "ㄴㄴ 요즘 다들 바빠서 무리예요"},
+            {"id": "msg_5", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None, "text": "반대합니다"}]
     out = {m["id"]: m for m in generate.tidy(order, {"messages": msgs})["messages"]}
     assert out["msg_2"]["reaction"] == "내용 있음" and out["msg_2"]["reply_to"] is None
     assert out["msg_3"]["reaction"] == "반대"  # 이유 없는 거절은 그대로
+    assert out["msg_4"]["reaction"] == "내용 있음" and out["msg_5"]["reaction"] == "반대"
 
 
 def test_vote_split_targets():
