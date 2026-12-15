@@ -6,6 +6,7 @@
 
 - --reuse: 이미 생성한 대화를 다시 써서 정리(tidy)와 라벨만 다시 (생성 비용 안 듦). 폴더의 대화 전부, --n/--seed 무시
     python -m scripts.make_dialogs --reuse data/raw/test50_s1000 --out data/raw/test50_s1000_r1215
+- --resume: 같은 --n/--seed/--start/--out으로 다시 돌리면 아직 생성 안 된 주문서만 생성
 - --start: 대화 번호 시작 (학습용과 시험용 id가 안 겹치게. 예: 학습 300개는 --seed 3000 --start 1001)
 - 결과: 대화마다 {id}.json (주문서, 대화, 형식 검사, 라벨), usage.jsonl, cost.md
 - 지금은 일반 API로 호출 (실측용). 300개는 Batch로 돌려야 절반 가격
@@ -110,6 +111,10 @@ async def main(a):
         orders = [json.loads(f.read_text(encoding="utf-8"))["order"] for f in sorted(Path(a.reuse).glob("dlg_*.json"))]
     else:
         orders = make_orders(a.n, seed=a.seed, start=a.start)
+        if a.resume:  # 중간에 끊긴 실행 이어 하기: 대화가 이미 생성된 주문서는 건너뜀 (라벨 실패는 --reuse로 따로)
+            done = {f.stem for f in out.glob("dlg_*.json") if "dialog" in json.loads(f.read_text(encoding="utf-8"))}
+            orders = [o for o in orders if o["id"] not in done]
+            print(f"이어 하기: 이미 생성된 {len(done)}개 건너뜀, {len(orders)}개 생성")
     await asyncio.gather(*(one(o, out, Path(a.reuse) if a.reuse else None, gemini, claude, log, sem) for o in orders))
     with (out / "usage.jsonl").open("w", encoding="utf-8") as f:
         for u in log.rows:
@@ -124,6 +129,7 @@ if __name__ == "__main__":
     ap.add_argument("--n", type=int, default=10)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--start", type=int, default=1)
+    ap.add_argument("--resume", action="store_true")
     ap.add_argument("--effort", default=os.getenv("CLAUDE_EFFORT", "medium"))
     ap.add_argument("--claude-model", default=os.getenv("CLAUDE_MODEL", "claude-haiku-5-5"))
     ap.add_argument("--gemini-model", default=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"))
