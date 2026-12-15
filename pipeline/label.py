@@ -111,6 +111,9 @@ async def label_dialog(order: dict, dialog: dict, claude, log: UsageLog, recent_
         entry = {"user": user, "raw": raw, "points": [], "problems": []}
         try:
             pts = [fix_point(p) for p in json.loads(raw)["points"]]
+            # 이 메시지가 근거에 없는 포인트는 앞 메시지 내용을 잘못 붙인 것 (12-15: 링크 묻는 한 줄에 앞 내용 10개) → 뺌
+            entry["dropped"] = [p for p in pts if isinstance(p, dict) and m.id not in (p.get("evidence") or [])]
+            pts = [p for p in pts if not (isinstance(p, dict) and m.id not in (p.get("evidence") or []))]
             ok_ids = {r.id for r in [*recent, m]} | {k.rsplit("-", 1)[0] for k in open_items}  # 답한 질문·요청 메시지도 근거로 허용
             entry["problems"] = check_points(pts, ok_ids, set(open_items), set(names))
         except (json.JSONDecodeError, KeyError, TypeError) as e:
