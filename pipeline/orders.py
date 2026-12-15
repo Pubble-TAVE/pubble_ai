@@ -71,8 +71,18 @@ def make_order(rng: random.Random, idx: int) -> dict:
         "reply_ratio": rng.choice([10, 20, 30, 40]),
     }
     # 투표 여부는 따로 정함 (rng를 더 쓰면 같은 seed의 기존 주문서가 바뀌므로)
-    order["vote"] = form == "선택" and random.Random(f"vote:{idx}:{order['agenda']}").random() < VOTE_RATIO
+    vrng = random.Random(f"vote:{idx}:{order['agenda']}")
+    order["vote"] = form == "선택" and vrng.random() < VOTE_RATIO
+    if order["vote"]:
+        order["vote_split"] = vote_split(vrng, n_members)
     return order
+
+
+def vote_split(rng: random.Random, n_members: int) -> list[int]:
+    """마감된 투표의 표 수 목표. 1~2명은 투표 안 할 수 있고, 이긴 쪽이 과반이지만 진 쪽도 표를 받음."""
+    voters = max(3, n_members - rng.randint(0, 2))
+    win = rng.randint(voters // 2 + 1, voters - 1)
+    return [win, voters - win]
 
 
 def make_orders(n: int, seed: int = 0, start: int = 1) -> list[dict]:

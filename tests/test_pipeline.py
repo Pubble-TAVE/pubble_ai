@@ -259,3 +259,41 @@ def test_check_flags_agree_that_takes_task():
     assert any("할 일을 맡는 말" in p for p in generate.check(ORDER, {"messages": [msg("동의", "넵 찾아서 올려둘게요")]}))
     assert not any("할 일을 맡는 말" in p for p in generate.check(ORDER, {"messages": [msg("내용 있음", "넵 찾아서 올려둘게요")]}))
     assert not any("할 일을 맡는 말" in p for p in generate.check(ORDER, {"messages": [msg("동의", "넵 좋아요")]}))
+
+
+def test_tidy_turns_objection_with_reason_into_content():
+    order = {"id": "dlg_x", "reply_ratio": 100}
+    msgs = [{"id": "msg_1", "reaction": "내용 있음", "reply_to": None, "user_reply_to": None, "text": "금요일 배포 어때요"},
+            {"id": "msg_2", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None, "text": "ㄴㄴ 일정이 너무 빠듯해요"},
+            {"id": "msg_3", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None, "text": "아니요 그건 안 됩니다 ㅠㅠ"}]
+    out = {m["id"]: m for m in generate.tidy(order, {"messages": msgs})["messages"]}
+    assert out["msg_2"]["reaction"] == "내용 있음" and out["msg_2"]["reply_to"] is None
+    assert out["msg_3"]["reaction"] == "반대"  # 이유 없는 거절은 그대로
+
+
+def test_vote_split_targets():
+    orders = make_orders(300, seed=7)
+    voted = [o for o in orders if o["vote"]]
+    assert voted and all("vote_split" in o for o in voted) and not any("vote_split" in o for o in orders if not o["vote"])
+    for o in voted:
+        win, lose = o["vote_split"]
+        assert win > lose >= 1 and win + lose <= len(o["members"])
+        assert ":".join(map(str, o["vote_split"])) in generate.prompt(o)
+    assert generate.vote_text({"vote": False}) == ""
+
+
+def test_orders_start_keeps_ids_apart():
+    assert make_orders(2, seed=1, start=1001)[0]["id"] == "dlg_1001"
+    plain = make_orders(3, seed=5)
+    assert [{k: v for k, v in o.items() if k != "vote_split"} for o in plain] == \
+           [{k: v for k, v in o.items() if k != "vote_split"} for o in make_orders(3, seed=5)]
+
+
+def test_tidy_turns_task_taking_agree_into_content():
+    order = {"id": "dlg_x", "reply_ratio": 100}
+    msgs = [{"id": "msg_1", "reaction": "내용 있음", "reply_to": None, "user_reply_to": None, "text": "자료 누가 정리해요?"},
+            {"id": "msg_2", "reaction": "동의", "reply_to": "msg_1", "user_reply_to": None, "text": "넵 제가 할게요"}]
+    out = generate.tidy(order, {"messages": msgs})["messages"]
+    assert out[1]["reaction"] == "내용 있음" and out[1]["reply_to"] is None
+    assert not any("할 일을 맡는 말" in p for p in generate.check({**ORDER, "n_messages": 2}, {"messages": [
+        {**m, "speaker": "u1"} for m in out]}))

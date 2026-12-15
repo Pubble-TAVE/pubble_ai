@@ -4,7 +4,9 @@
     python -m scripts.make_dialogs --n 10 --out data/raw/test10   (effort 기본값 medium)
     python -m scripts.make_dialogs --n 10 --effort low --out data/raw/test10_low --reuse data/raw/test10   (effort 비교할 때만)
 
-- --reuse: 이미 생성한 대화를 다시 써서 라벨(effort)만 비교 (생성 비용 안 듦)
+- --reuse: 이미 생성한 대화를 다시 써서 정리(tidy)와 라벨만 다시 (생성 비용 안 듦). 폴더의 대화 전부, --n/--seed 무시
+    python -m scripts.make_dialogs --reuse data/raw/test50_s1000 --out data/raw/test50_s1000_r1215
+- --start: 대화 번호 시작 (학습용과 시험용 id가 안 겹치게. 예: 학습 300개는 --seed 3000 --start 1001)
 - 결과: 대화마다 {id}.json (주문서, 대화, 형식 검사, 라벨), usage.jsonl, cost.md
 - 지금은 일반 API로 호출 (실측용). 300개는 Batch로 돌려야 절반 가격
 """
@@ -12,6 +14,7 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 from dataclasses import asdict
 from pathlib import Path
 
@@ -22,7 +25,8 @@ from pipeline.label import label_dialog
 from pipeline.orders import make_orders
 from dotenv import load_dotenv
 
-load_dotenv()  # 프로젝트 폴더의 .env를 읽음. 이미 set으로 넣은 값이 있으면 그게 우선
+load_dotenv()
+sys.stdout.reconfigure(encoding="utf-8")  # 윈도우 콘솔(cp949)에서 "—" 같은 문자 출력하다 죽지 않게  # 프로젝트 폴더의 .env를 읽음. 이미 set으로 넣은 값이 있으면 그게 우선
 
 
 GEN_TRIES = 3
@@ -102,12 +106,15 @@ async def main(a):
     claude = ClaudeCaller(a.claude_model, a.effort, os.getenv("ANTHROPIC_API_KEY"))
     log = UsageLog()
     sem = asyncio.Semaphore(a.parallel)
-    orders = make_orders(a.n, seed=a.seed)
+    if a.reuse:  # 저장된 주문서를 그대로 (seed, start를 몰라도 됨)
+        orders = [json.loads(f.read_text(encoding="utf-8"))["order"] for f in sorted(Path(a.reuse).glob("dlg_*.json"))]
+    else:
+        orders = make_orders(a.n, seed=a.seed, start=a.start)
     await asyncio.gather(*(one(o, out, Path(a.reuse) if a.reuse else None, gemini, claude, log, sem) for o in orders))
     with (out / "usage.jsonl").open("w", encoding="utf-8") as f:
         for u in log.rows:
             f.write(json.dumps(asdict(u), ensure_ascii=False) + "\n")
-    text = f"effort: {a.effort}, 생성: {a.gemini_model}\n\n" + report(log.rows, a.n)
+    text = f"effort: {a.effort}, 생성: {a.gemini_model}\n\n" + report(log.rows, len(orders))
     (out / "cost.md").write_text(text, encoding="utf-8")
     print("\n" + text)
 
@@ -116,6 +123,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=10)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--start", type=int, default=1)
     ap.add_argument("--effort", default=os.getenv("CLAUDE_EFFORT", "medium"))
     ap.add_argument("--claude-model", default=os.getenv("CLAUDE_MODEL", "claude-haiku-5-5"))
     ap.add_argument("--gemini-model", default=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"))
