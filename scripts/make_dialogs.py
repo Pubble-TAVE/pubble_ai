@@ -54,6 +54,9 @@ async def generate_once(order, gemini, log: UsageLog):
     return dialog, raw
 
 
+cluster_claude = None  # --cluster-model을 주면 묶음 단계만 그 모델로
+
+
 async def one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageLog, sem: asyncio.Semaphore):
     try:
         await _one(order, out, reuse, gemini, claude, log, sem)
@@ -94,7 +97,7 @@ async def _one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageL
         if problems:  # 형식 검사에 걸린 대화는 학습에 안 쓰므로 라벨 비용을 쓰지 않음
             print(f"{order['id']}: 버림 (생성 문제 {len(problems)}: {problems[0]})")
             return
-        labels = await label_dialog(order, dialog, claude, log)
+        labels = await label_dialog(order, dialog, claude, log, cluster_claude=cluster_claude)
         bad = sum(1 for e in labels.get("structure", {}).values() if e["problems"])
         bad_cluster = len(labels.get("clusters", {}).get("problems", []))
         mismatch = generate.ending_mismatch(dialog, labels.get("conclusion", {}).get("raw"))
@@ -113,6 +116,9 @@ async def main(a):
     gemini = GeminiCaller(a.gemini_model, os.getenv("GEMINI_API_KEY"),
                           os.getenv("GEMINI_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai/"))
     claude = ClaudeCaller(a.claude_model, a.effort, os.getenv("ANTHROPIC_API_KEY"))
+    global cluster_claude
+    if a.cluster_model:
+        cluster_claude = ClaudeCaller(a.cluster_model, a.cluster_effort, os.getenv("ANTHROPIC_API_KEY"))
     log = UsageLog()
     sem = asyncio.Semaphore(a.parallel)
     if a.reuse:  # 저장된 주문서를 그대로 (seed, start를 몰라도 됨)
@@ -138,6 +144,8 @@ if __name__ == "__main__":
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--start", type=int, default=1)
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--cluster-model", default=None)  # 묶음 단계만 다른 모델 (예: claude-sonnet-5-5)
+    ap.add_argument("--cluster-effort", default="medium")
     ap.add_argument("--split", choices=["train", "test"], default="train")  # test: 시험용 전용 안건
     ap.add_argument("--effort", default=os.getenv("CLAUDE_EFFORT", "medium"))
     ap.add_argument("--claude-model", default=os.getenv("CLAUDE_MODEL", "claude-haiku-5-5"))

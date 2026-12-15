@@ -334,3 +334,12 @@ def test_test_split_agendas_do_not_overlap():
     assert not train & {a for v in AGENDAS_TEST.values() for a in v}
     assert all(o["agenda"] not in train for o in make_orders(30, seed=1, split="test"))
     assert make_orders(5, seed=1) == make_orders(5, seed=1, split="train")
+
+
+def test_suspicious_clusters():
+    from pipeline.label import suspicious_clusters
+    claims = [{"id": "a", "text": "필터링 빼기", "stance": "찬성"}, {"id": "b", "text": "필터링 유지", "stance": "찬성"},
+              {"id": "c", "text": "필터링 빼기", "stance": "반대"}, {"id": "d", "text": "필터링 유지", "stance": "반대"}]
+    ok = {"clusters": [{"id": "c1", "points": [{"id": "a", "relation": "같음"}, {"id": "c", "relation": "같음"}]}]}
+    bad = {"clusters": [{"id": "c2", "points": [{"id": "a", "relation": "같음"}, {"id": "d", "relation": "같음"}]}]}
+    assert suspicious_clusters(ok, claims) == [] and suspicious_clusters(bad, claims) == ["c2"]

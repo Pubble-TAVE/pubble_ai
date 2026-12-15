@@ -86,7 +86,7 @@ def check_points(points, valid_ids: set[str], open_ids: set[str], member_ids: se
     return problems
 
 
-async def label_dialog(order: dict, dialog: dict, claude, log: UsageLog, recent_n: int = 5) -> dict:
+async def label_dialog(order: dict, dialog: dict, claude, log: UsageLog, recent_n: int = 5, cluster_claude=None) -> dict:
     members = [Member(id=m["id"], name=m["name"]) for m in order["members"]]
     names = {m.id: m.name for m in members}
     msgs = to_messages(dialog)
@@ -139,14 +139,7 @@ async def label_dialog(order: dict, dialog: dict, claude, log: UsageLog, recent_
         f"{'익명' if p['anonymous'] else names.get(p['speaker'])})" for p in claims
     ) or "(없음)"
     cluster_user = f"[task] cluster\n안건: {order['agenda']}\n포인트:\n{lines}\n\n같은 말끼리 묶는다."
-    clusters_raw = '{"clusters": []}'
-    for _ in range(2 if claims else 0):  # JSON이 깨지면 한 번 더 (깨진 채로 두면 묶음이 통째로 비어 현황판이 틀어짐)
-        clusters_raw = await claude.call("cluster", CLUSTER_SYSTEM, cluster_user, log)
-        clusters = check_clusters(clusters_raw, {p["id"] for p in claims})
-        if not any(x.startswith("JSON 문제") for x in clusters["problems"]):
-            break
-    clusters = check_clusters(clusters_raw, {p["id"] for p in claims})
-    clusters["raw"] = clusters_raw
+    clusters = await cluster_points(claims, cluster_user, cluster_claude or claude, log)
 
     # 3. 시점별 상황 요약 (현황판은 코드로 계산)
     summaries = []
@@ -168,6 +161,34 @@ async def label_dialog(order: dict, dialog: dict, claude, log: UsageLog, recent_
 
     return {"structure": structure, "clusters": clusters, "cluster_user": cluster_user, "summaries": summaries,
             "conclusion": {"user": conclusion_user, "raw": conclusion_raw}}
+
+
+async def cluster_points(claims: list[dict], cluster_user: str, claude, log: UsageLog) -> dict:
+    """묶음 (Haiku는 같은 일을 시켜도 매번 다르게 묶어서, 이 단계만 더 좋은 모델을 쓸 수 있게 따로 뺌, 12-15)."""
+    clusters_raw = '{"clusters": []}'
+    for _ in range(2 if claims else 0):  # JSON이 깨지면 한 번 더 (깨진 채로 두면 묶음이 통째로 비어 현황판이 틀어짐)
+        clusters_raw = await claude.call("cluster", CLUSTER_SYSTEM, cluster_user, log)
+        clusters = check_clusters(clusters_raw, {p["id"] for p in claims})
+        if not any(x.startswith("JSON 문제") for x in clusters["problems"]):
+            break
+    clusters = check_clusters(clusters_raw, {p["id"] for p in claims})
+    clusters["raw"] = clusters_raw
+    clusters["suspicious"] = suspicious_clusters(clusters, claims)
+    return clusters
+
+
+def suspicious_clusters(clusters: dict, claims: list[dict]) -> list[str]:
+    """사람이 볼 묶음: 같음으로 묶인 포인트끼리 text가 다른데 입장이 찬성/반대로 갈림
+    (예: "필터링 빼기" 찬성과 "필터링 유지" 찬성이 둘 다 같음 → 한쪽은 반대여야 함. 반대로 같은 text에 찬반이 갈리는 건 정상)."""
+    by_id = {p["id"]: p for p in claims}
+    out = []
+    for c in clusters.get("clusters", []):
+        same = [by_id[x["id"]] for x in c["points"] if x["relation"] == "같음" and x["id"] in by_id]
+        texts = {p["text"] for p in same}
+        stances = {p["stance"] for p in same}
+        if len(texts) > 1 and {"찬성", "반대"} <= stances:
+            out.append(c["id"])
+    return out
 
 
 def _evidence_ids(obj) -> set[str]:
