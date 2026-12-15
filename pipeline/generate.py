@@ -66,6 +66,8 @@ outcome은 실제로 쓴 대화 내용 그대로 적는다:
 
 # 규칙에 든 예시 문장 중 대화에 그대로 나오면 베낀 것 (실제로도 흔한 말 "ㅇㅋ", "제가 할게요", "자유롭게 의견 주세요"는 뺌)
 TAKES_TASK = re.compile(r"(할게요|올릴게요|올려둘게요|볼게요|드릴게요|하겠습니다|해올게요|맡을게요)")  # 수락에 할 일이 붙음
+# 반대에 붙은 이유 (B: "ㄴㄴ 일정이 너무 빠듯해요"는 내용 있음. 반응 분류 GUIDE와 같은 기준)
+REASON = re.compile(r"(때문|해서|라서|니까|너무|부족|짧|길어|많아|적어|걱정|힘들|어렵|어려워|안 맞|애매|비싸|늘어|빠듯|촉박|부담|위험|복잡|불편|느려|안 돼서|못 해서)")
 EXAMPLES = ["그러게요 양이 많네요", "맞아요 조절이 필요해 보여요", "준비 기간이 너무 짧아요", "또 기능 추가요?"]
 
 
@@ -73,9 +75,22 @@ VOTE = """- 투표: 이 대화에는 투표가 나온다. 선택지가 2개 이�
   누군가 [투표 열기]를 눌러 투표가 열린다 (Pubble 메시지와 시스템 메시지는 messages에 넣지 않는다. 팀원만 말한다).
   팀원은 "투표 열렸네요", "저는 2번 찍었어요"처럼 자연스럽게 언급한다. 1인 1표, 결과는 마감 뒤에 공개.
   결과는 plan과 맞춘다: 결론이 나는 결말이면 투표가 마감되고(closed_after, result를 채움) 한 선택지가 이김. "결론 없이 끝남"이면 동점이거나 대화가 끝날 때까지 마감되지 않음.
+  {split}
   출력에 "vote"를 넣는다: {"options": ["선택지", ...], "opened_after": "투표가 열린 직전 메시지 ID",
   "closed_after": "마감 직전 메시지 ID 또는 null(안 끝남)", "result": {"선택지": 표 수} 또는 null(안 끝남)}
   표 수 합은 팀원 수 이하."""
+
+
+def vote_text(order: dict) -> str:
+    """투표 규칙 + 마감되면 나올 표 수 목표 (목표가 없으면 몰표가 많이 나옴: 8:0, 6:0:0)."""
+    if not order.get("vote"):
+        return ""
+    split = order.get("vote_split")
+    if split:
+        split = f"마감되면 표는 {':'.join(map(str, split))}처럼 갈린다 (이긴 선택지가 맨 앞. 진 쪽에 투표한 사람도 대화에서 이유를 말한다)."
+    else:
+        split = "마감되면 표 수는 대화에 맞게."
+    return VOTE.replace("{split}", split)
 
 
 def prompt(order: dict) -> str:
@@ -94,7 +109,7 @@ def prompt(order: dict) -> str:
 - 답장 기능 사용: 메시지의 약 {order['reply_ratio']}%만 (나머지는 답장 없이 보냄. 실제 사용자는 답장을 자주 안 씀)
 - 익명 메시지, Pubble을 부르는 메시지("@Pubble")는 넣지 않는다 (MVP에 없는 기능)
 - 결말: {order['ending']}
-{VOTE if order.get("vote") else ""}
+{vote_text(order)}
 {LABEL_RULES}
 
 {OUTPUT}"""
@@ -158,6 +173,7 @@ def tidy(order: dict, dialog: dict) -> dict:
       따라간 끝이 잡담이면 그 반응도 잡담 ("고생하셨습니다" → "ㅇㅋ")
     - 다른 반응이 달린 반대 메시지는 내용 있음으로 (이유가 있는 반대라서 남들이 거기에 반응함.
       생성 LLM이 "~해서 안 될 듯" 같은 이유 있는 반대를 반대로 붙이는 경우가 많음)
+    - 이유가 붙은 반대("ㄴㄴ 일정이 너무 빠듯해요")는 내용 있음으로 (REASON에 걸리는 말. 이유 없이 거절만 하면 반대)
     - 답장(user_reply_to)이 주문서 비율보다 많으면 넘는 만큼 user_reply_to만 지움.
       reply_to(정답 대상)는 그대로라 '답장 기능을 안 쓴 메시지'가 될 뿐 라벨은 맞음
       (답장 줄이기를 먼저 해야 지운 답장의 대상도 아래 반응 따라가기에 들어감)
@@ -170,7 +186,7 @@ def tidy(order: dict, dialog: dict) -> dict:
             m["reply_to"] = None
     reacted_to = {m.get("reply_to") for m in msgs if m.get("reaction") in REPLY_REACTIONS}
     for m in msgs:
-        if m.get("reaction") == "반대" and m.get("id") in reacted_to:
+        if m.get("reaction") == "반대" and (m.get("id") in reacted_to or REASON.search(m.get("text") or "")):
             m["reaction"], m["reply_to"] = "내용 있음", None
     replied = [i for i, m in enumerate(msgs) if m.get("user_reply_to")]
     limit = round(len(msgs) * order.get("reply_ratio", 30) / 100)
