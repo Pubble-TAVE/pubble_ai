@@ -34,7 +34,8 @@ CLUSTER_SYSTEM = prompts.SYSTEM + """
   묶음마다 option에 그 안 이름을 쓰고, 그 안에 대한 포인트만 넣는다.
 - 주제(target)가 다른 포인트는 비슷한 단어가 있어도 묶지 않는다. 정보는 같은 사실을 말할 때만 묶는다.
 - 묶기 전에 target이 같거나 비슷한 포인트끼리 먼저 비교한다. 혼자인 포인트는 정말 다른 안이나 다른 사실일 때만 자기 묶음 하나로 둔다.
-- 안건과 관계없는 포인트는 off_topic.
+- 안건과 관계없는 포인트(잡담성 정보, 다른 안건)만 off_topic. 안건을 진행하는 데 필요한 일정, 장소, 마감 정보는 off_topic이 아니다.
+- 입력의 모든 포인트는 묶음 하나 또는 off_topic에 꼭 들어간다. 빠뜨리지 않는다.
 - 질문, 요청, 할 일은 묶지 않는다 (입력에 없음).
 - 같은 일의 진행 상황이 바뀐 정보("보고서 마무리 중" → "보고서 다 됐음")는 같은 묶음에 넣지 않는다. 각자 따로 둔다 (같음으로 묶으면 옛 상태가 대표로 보임).
 출력 형식: {"clusters": [{"id": "c1", "option": "안 이름", "points": [{"id": "msg_3-2", "relation": "같음"}]}], "off_topic": ["msg_9-1"]}"""
@@ -172,9 +173,26 @@ async def cluster_points(claims: list[dict], cluster_user: str, claude, log: Usa
         if not any(x.startswith("JSON 문제") for x in clusters["problems"]):
             break
     clusters = check_clusters(clusters_raw, {p["id"] for p in claims})
+    missing = missing_points(clusters, claims)
+    if missing and claims:  # 빠뜨린 포인트가 있으면 알려 주고 한 번 더 (12-15: Sonnet이 기능 5개를 통째로 빠뜨림)
+        retry_raw = await claude.call("cluster", CLUSTER_SYSTEM,
+                                      cluster_user + f"\n\n지난번 답에서 빠진 포인트: {', '.join(missing)}. 모든 포인트를 넣어서 다시 쓴다.", log)
+        retry = check_clusters(retry_raw, {p["id"] for p in claims})
+        if not any(x.startswith("JSON 문제") for x in retry["problems"]) and len(missing_points(retry, claims)) < len(missing):
+            clusters, clusters_raw = retry, retry_raw
+    still = missing_points(clusters, claims)
+    for pid in still:  # 그래도 빠지면 혼자 묶음으로 (현황판에서 사라지는 것보다 나음)
+        clusters["clusters"].append({"id": f"m_{pid}", "points": [{"id": pid, "relation": "같음"}]})
+    clusters["missing"] = still
     clusters["raw"] = clusters_raw
     clusters["suspicious"] = suspicious_clusters(clusters, claims)
     return clusters
+
+
+def missing_points(clusters: dict, claims: list[dict]) -> list[str]:
+    """묶음에도 off_topic에도 없는 포인트 ID."""
+    placed = {x["id"] for c in clusters.get("clusters", []) for x in c["points"]} | set(clusters.get("off_topic") or [])
+    return [p["id"] for p in claims if p["id"] not in placed]
 
 
 def suspicious_clusters(clusters: dict, claims: list[dict]) -> list[str]:

@@ -343,3 +343,9 @@ def test_suspicious_clusters():
     ok = {"clusters": [{"id": "c1", "points": [{"id": "a", "relation": "같음"}, {"id": "c", "relation": "같음"}]}]}
     bad = {"clusters": [{"id": "c2", "points": [{"id": "a", "relation": "같음"}, {"id": "d", "relation": "같음"}]}]}
     assert suspicious_clusters(ok, claims) == [] and suspicious_clusters(bad, claims) == ["c2"]
+
+
+def test_missing_points():
+    from pipeline.label import missing_points
+    claims = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+    assert missing_points({"clusters": [{"id": "c1", "points": [{"id": "a", "relation": "같음"}]}], "off_topic": ["b"]}, claims) == ["c"]
