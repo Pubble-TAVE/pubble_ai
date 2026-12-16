@@ -1,5 +1,6 @@
 """토큰 사용량 → 비용. 단가는 USD / 100만 토큰 (2026-11 기준, 바뀌면 여기만 고침).
 
+- Claude Sonnet 5.5: 입력 2.00, 출력 10.00, 캐시 읽기 0.10 (묶음 단계만 쓸 때)
 - Claude Haiku 5.5 (프롬프트 10만 토큰 이하): 입력 0.10, 출력 0.50, 캐시 읽기 0.01, 캐시 쓰기 0.125
 - Gemini 3.1 Flash-Lite: 입력 0.25, 출력 1.50 / Gemini 3.5 Flash-Lite: 입력 0.30, 출력 2.50
 - Batch는 두 회사 모두 절반
@@ -9,6 +10,7 @@ from collections import defaultdict
 from pipeline.clients import Usage
 
 PRICES = {
+    "claude-sonnet-5-5": {"in": 2.00, "out": 10.00, "cache_read": 0.10, "cache_write": 2.50},
     "claude-haiku-5-5": {"in": 0.10, "out": 0.50, "cache_read": 0.01, "cache_write": 0.125},
     "gemini-3.1-flash-lite": {"in": 0.25, "out": 1.50, "cache_read": 0.025, "cache_write": 0.25},
     "gemini-3.5-flash-lite": {"in": 0.30, "out": 2.50, "cache_read": 0.03, "cache_write": 0.30},

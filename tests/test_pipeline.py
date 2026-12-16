@@ -265,10 +265,13 @@ def test_tidy_turns_objection_with_reason_into_content():
     order = {"id": "dlg_x", "reply_ratio": 100}
     msgs = [{"id": "msg_1", "reaction": "내용 있음", "reply_to": None, "user_reply_to": None, "text": "금요일 배포 어때요"},
             {"id": "msg_2", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None, "text": "ㄴㄴ 일정이 너무 빠듯해요"},
-            {"id": "msg_3", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None, "text": "아니요 그건 안 됩니다 ㅠㅠ"}]
+            {"id": "msg_3", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None, "text": "아니요 그건 안 됩니다 ㅠㅠ"},
+            {"id": "msg_4", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None, "text": "ㄴㄴ 요즘 다들 바빠서 무리예요"},
+            {"id": "msg_5", "reaction": "반대", "reply_to": "msg_1", "user_reply_to": None, "text": "반대합니다"}]
     out = {m["id"]: m for m in generate.tidy(order, {"messages": msgs})["messages"]}
     assert out["msg_2"]["reaction"] == "내용 있음" and out["msg_2"]["reply_to"] is None
     assert out["msg_3"]["reaction"] == "반대"  # 이유 없는 거절은 그대로
+    assert out["msg_4"]["reaction"] == "내용 있음" and out["msg_5"]["reaction"] == "반대"
 
 
 def test_vote_split_targets():
@@ -297,3 +300,52 @@ def test_tidy_turns_task_taking_agree_into_content():
     assert out[1]["reaction"] == "내용 있음" and out[1]["reply_to"] is None
     assert not any("할 일을 맡는 말" in p for p in generate.check({**ORDER, "n_messages": 2}, {"messages": [
         {**m, "speaker": "u1"} for m in out]}))
+
+
+def test_react_label_apply():
+    from pipeline import react_label
+    dialog = {"messages": [
+        {"id": "msg_1", "speaker": "u1", "time": "2026-11-24T21:00", "text": "A안 B안 중에 골라요", "reaction": "내용 있음", "reply_to": None, "user_reply_to": None},
+        {"id": "msg_2", "speaker": "u2", "time": "2026-11-24T21:01", "text": "전 A안", "reaction": "동의", "reply_to": "msg_1", "user_reply_to": None},
+        {"id": "msg_3", "speaker": "u3", "time": "2026-11-24T21:02", "text": "ㅇㅋ", "reaction": "동의", "reply_to": None, "user_reply_to": "msg_2"}]}
+    raw = json.dumps({"labels": [{"id": "msg_1", "reaction": "내용 있음", "reply_to": None},
+                                 {"id": "msg_2", "reaction": "내용 있음", "reply_to": "msg_1"},
+                                 {"id": "msg_3", "reaction": "동의", "reply_to": "msg_1"}]})
+    out, problems = react_label.apply(dialog, raw)
+    m = {x["id"]: x for x in out["messages"]}
+    assert problems == []
+    assert m["msg_2"]["reaction"] == "내용 있음" and m["msg_2"]["reply_to"] is None and m["msg_2"]["gen_reaction"] == "동의"
+    assert m["msg_3"]["reply_to"] == "msg_2"  # 답장은 실제 입력이라 그대로
+    assert react_label.changed(out) == 1
+    _, problems = react_label.apply(dialog, json.dumps({"labels": [{"id": "msg_1", "reaction": "내용 있음"}]}))
+    assert problems and react_label.apply(dialog, "깨짐")[1]
+
+
+def test_fix_point():
+    from pipeline.label import fix_point
+    p = fix_point({"text": "A안 반대", "stance": "반대", "evidence": ["msg_7-3", "msg_7", "msg_8"]})
+    assert p["text"] == "A안" and p["evidence"] == ["msg_7", "msg_8"]
+    assert fix_point({"text": "A안 반대", "stance": "찬성", "evidence": []})["text"] == "A안 반대"
+
+
+def test_test_split_agendas_do_not_overlap():
+    from pipeline.orders import AGENDAS, AGENDAS_TEST
+    train = {a for v in AGENDAS.values() for a in v}
+    assert not train & {a for v in AGENDAS_TEST.values() for a in v}
+    assert all(o["agenda"] not in train for o in make_orders(30, seed=1, split="test"))
+    assert make_orders(5, seed=1) == make_orders(5, seed=1, split="train")
+
+
+def test_suspicious_clusters():
+    from pipeline.label import suspicious_clusters
+    claims = [{"id": "a", "text": "필터링 빼기", "stance": "찬성"}, {"id": "b", "text": "필터링 유지", "stance": "찬성"},
+              {"id": "c", "text": "필터링 빼기", "stance": "반대"}, {"id": "d", "text": "필터링 유지", "stance": "반대"}]
+    ok = {"clusters": [{"id": "c1", "points": [{"id": "a", "relation": "같음"}, {"id": "c", "relation": "같음"}]}]}
+    bad = {"clusters": [{"id": "c2", "points": [{"id": "a", "relation": "같음"}, {"id": "d", "relation": "같음"}]}]}
+    assert suspicious_clusters(ok, claims) == [] and suspicious_clusters(bad, claims) == ["c2"]
+
+
+def test_missing_points():
+    from pipeline.label import missing_points
+    claims = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+    assert missing_points({"clusters": [{"id": "c1", "points": [{"id": "a", "relation": "같음"}]}], "off_topic": ["b"]}, claims) == ["c"]
