@@ -37,7 +37,7 @@ async def main(a):
         new = await cluster_points(claims, labels["cluster_user"], claude, log)
         (out / f.name).write_text(json.dumps({"id": f.stem, "old_clusters": labels.get("clusters"), "new_clusters": new},
                                              ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"{f.stem}: 포인트 {len(claims)}개 → 묶음 {len(new['clusters'])}개, 의심 {new['suspicious']}, "
+        print(f"{f.stem}: 포인트 {len(claims)}개 → 묶음 {len(new['clusters'])}개, 의심 {new['suspicious']}, 방향 확인 {new['sign_conflicts']}, "
               f"누적 ${sum(cost_of(u) for u in log.rows):.3f}")
     print(f"합계 ${sum(cost_of(u) for u in log.rows):.3f}")
 

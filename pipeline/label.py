@@ -179,6 +179,7 @@ async def cluster_points(claims: list[dict], cluster_user: str, claude, log: Usa
     clusters["missing"] = still
     clusters["raw"] = clusters_raw
     clusters["suspicious"] = suspicious_clusters(clusters, claims)
+    clusters["sign_conflicts"] = sign_conflicts(clusters, claims)
     return clusters
 
 
@@ -186,6 +187,14 @@ def missing_points(clusters: dict, claims: list[dict]) -> list[str]:
     """묶음에도 off_topic에도 없는 포인트 ID."""
     placed = {x["id"] for c in clusters.get("clusters", []) for x in c["points"]} | set(clusters.get("off_topic") or [])
     return [p["id"] for p in claims if p["id"] not in placed]
+
+
+def sign_conflicts(clusters: dict, claims: list[dict]) -> list[str]:
+    """사람이 볼 포인트: 입장과 묶음 관계의 방향이 다름 (찬성인데 반대, 반대인데 같음).
+    글이 "빼기"처럼 뒤집힌 말이면 맞을 수도 있어서 고치지 않고 표시만 한다 (12-16: 30개 중 6개가 확실한 오류)."""
+    stance = {p["id"]: p["stance"] for p in claims}
+    return [x["id"] for c in clusters.get("clusters", []) for x in c["points"]
+            if (stance.get(x["id"]), x["relation"]) in (("찬성", "반대"), ("반대", "같음"))]
 
 
 def suspicious_clusters(clusters: dict, claims: list[dict]) -> list[str]:
