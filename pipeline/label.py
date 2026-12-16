@@ -173,13 +173,7 @@ async def cluster_points(claims: list[dict], cluster_user: str, claude, log: Usa
         if not any(x.startswith("JSON 문제") for x in clusters["problems"]):
             break
     clusters = check_clusters(clusters_raw, {p["id"] for p in claims})
-    missing = missing_points(clusters, claims)
-    if missing and claims:  # 빠뜨린 포인트가 있으면 알려 주고 한 번 더 (12-15: Sonnet이 기능 5개를 통째로 빠뜨림)
-        retry_raw = await claude.call("cluster", CLUSTER_SYSTEM,
-                                      cluster_user + f"\n\n지난번 답에서 빠진 포인트: {', '.join(missing)}. 모든 포인트를 넣어서 다시 쓴다.", log)
-        retry = check_clusters(retry_raw, {p["id"] for p in claims})
-        if not any(x.startswith("JSON 문제") for x in retry["problems"]) and len(missing_points(retry, claims)) < len(missing):
-            clusters, clusters_raw = retry, retry_raw
+    # 빠뜨린 포인트는 다시 묻지 않고 혼자 묶음으로 (다시 물으면 억지로 비슷한 묶음에 넣어서 오류가 늘었음, 12-16 5개 시험)
     still = missing_points(clusters, claims)
     for pid in still:  # 그래도 빠지면 혼자 묶음으로 (현황판에서 사라지는 것보다 나음)
         clusters["clusters"].append({"id": f"m_{pid}", "points": [{"id": pid, "relation": "같음"}]})
