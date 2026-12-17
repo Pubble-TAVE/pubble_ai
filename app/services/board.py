@@ -287,6 +287,13 @@ def compute_board(
                 group.mentions.extend(e for e in p.evidence if e not in group.mentions)
             else:
                 put(group, sign, contribution_of(p))
+        # 같음 쪽이 모두 정리만 한 사람이면 반대 쪽을 기준으로 뒤집는다 (찬성 0명 불일치 방지, relate의 새 묶음 규칙과 같음, 12-17)
+        group = groups.get(cluster.id)
+        if group is not None and not group.supporters and group.opponents:
+            group.supporters, group.opponents = group.opponents, {}
+            group.rep = next(p for p, sign in members if sign < 0 and not (voiced and p.stance not in RESPONSE_STANCES))
+            for p, sign in members:
+                point_group[p.id] = (group.id, -sign)
 
     # 2. 묶음에 안 들어간 주장 포인트는 혼자 한 묶음
     for p in points:
