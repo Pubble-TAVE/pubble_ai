@@ -449,7 +449,7 @@ def test_only_opponent_voiced_is_not_split():
     board = compute_board(points, cl, [])
     assert not board.split and not board.common
     item = board.new[0]
-    assert item.text == "피자" and [p.name for p in item.people] == ["지현"] and not item.opponents
+    assert item.text == "피자 반대" and [p.name for p in item.people] == ["지현"] and not item.opponents
     assert set(item.evidence) == {"msg_1", "msg_2"}
 
 
@@ -460,4 +460,4 @@ def test_only_opponents_voiced_two_people_is_common():
               point("msg_3-1", "피자", "도윤", type="의견", stance="반대")]
     cl = [Cluster("c1", (ClusterPoint("msg_1-1", "같음"), ClusterPoint("msg_2-1", "반대"), ClusterPoint("msg_3-1", "반대")))]
     board = compute_board(points, cl, [])
-    assert not board.split and [p.name for p in board.common[0].people] == ["지현", "도윤"]
+    assert not board.split and board.common[0].text == "피자 반대" and [p.name for p in board.common[0].people] == ["지현", "도윤"]
