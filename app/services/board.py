@@ -127,6 +127,7 @@ class _Group:
     rep: Optional[Point] = None
     supporters: dict[str, _Contribution] = field(default_factory=dict)
     opponents: dict[str, _Contribution] = field(default_factory=dict)
+    mentions: list[str] = field(default_factory=list)  # 입장 없이 언급만 한 메시지 (근거에만 넣고 사람 수에서는 뺌)
 
 
 def message_id_of(point: Point) -> str:
@@ -262,7 +263,10 @@ def compute_board(
             _add(group.opponents, group.supporters, c)
 
     # 1. 관계 판단이 만든 묶음
+    # 입장을 밝힌 포인트가 있는 묶음에서는 입장 없는 포인트(남의 안 정리, 후보 나열)를 사람 수에서 뺀다 (12-16).
+    # 모두 입장이 없으면 사실을 말한 묶음이므로 그대로 센다.
     for cluster in clusters:
+        members = []
         for cp in cluster.points:
             p = by_id.get(cp.id)
             if p is None or p.type not in CLAIM_TYPES or p.id in answer_ids or is_response(p):
@@ -272,9 +276,17 @@ def compute_board(
             sign = -1 if cp.relation == "반대" else 1
             group = groups.setdefault(cluster.id, _Group(cluster.id))
             point_group[p.id] = (group.id, sign)
-            if sign > 0 and group.rep is None:
+            members.append((p, sign))
+        voiced = any(p.stance in RESPONSE_STANCES for p, _ in members)
+        for p, sign in members:
+            group = groups[cluster.id]
+            silent = voiced and p.stance not in RESPONSE_STANCES
+            if sign > 0 and (group.rep is None or (not silent and group.rep.stance not in RESPONSE_STANCES and voiced)):
                 group.rep = p
-            put(group, sign, contribution_of(p))
+            if silent:
+                group.mentions.extend(e for e in p.evidence if e not in group.mentions)
+            else:
+                put(group, sign, contribution_of(p))
 
     # 2. 묶음에 안 들어간 주장 포인트는 혼자 한 묶음
     for p in points:
@@ -345,7 +357,7 @@ def compute_board(
             text=rep_text,
             people=[person(c) for c in sup.values()],
             opponents=[person(c) for c in opp.values()],
-            evidence=evidence_of(sup, opp),
+            evidence=list(dict.fromkeys([*evidence_of(sup, opp), *group.mentions])),
         )
         if opp:
             board.split.append(item)

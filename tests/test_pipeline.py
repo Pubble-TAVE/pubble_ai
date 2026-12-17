@@ -349,3 +349,30 @@ def test_missing_points():
     from pipeline.label import missing_points
     claims = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
     assert missing_points({"clusters": [{"id": "c1", "points": [{"id": "a", "relation": "같음"}]}], "off_topic": ["b"]}, claims) == ["c"]
+
+
+def test_sign_conflicts():
+    from pipeline.label import sign_conflicts
+
+    claims = [{"id": "a", "stance": "찬성"}, {"id": "b", "stance": "반대"}, {"id": "c", "stance": "반대"}, {"id": "d", "stance": "없음"}]
+    cl = {"clusters": [{"id": "c1", "points": [{"id": "a", "relation": "같음"}, {"id": "b", "relation": "같음"},
+                                                {"id": "c", "relation": "반대"}, {"id": "d", "relation": "반대"}]}]}
+    assert sign_conflicts(cl, claims) == ["b"]
+
+
+def test_recover_structure():
+    """근거에 포인트 ID를 쓴 탈락 메시지는 살리고, JSON이 깨진 건 못 살린다."""
+    from scripts.recover_structure import recover
+
+    p = {"text": "피자", "type": "제안", "stance": "찬성", "evidence": ["msg_1", "msg_1-1"]}
+
+    def d(raw):
+        return {"order": {"members": [{"id": "u1"}]},
+                "dialog": {"messages": [{"id": "msg_1", "speaker": "u1", "time": "2026-12-01T10:00", "text": "피자"}]},
+                "labels": {"structure": {"msg_1": {"raw": raw, "points": [], "problems": ["근거 ID 문제"]}}}}
+
+    good = d(json.dumps({"points": [p]}))
+    assert recover(good) == ["msg_1"]
+    got = good["labels"]["structure"]["msg_1"]
+    assert got["problems"] == [] and got["points"][0]["id"] == "msg_1-1" and got["points"][0]["evidence"] == ["msg_1"]
+    assert recover(d("{")) is None

@@ -421,3 +421,21 @@ def test_request_rejects_unknown_values():
     data["reactions"][0]["reaction"] = "내용 있음"
     with pytest.raises(ValidationError):
         BoardRequest.model_validate(data)
+
+
+def test_mention_without_stance_is_not_support():
+    """남의 안을 정리만 한 사람(입장 없음)은 찬성 인원에서 뺀다. 근거에는 남는다."""
+    points = [point("msg_1-1", "피자", "지현", type="제안", stance="찬성"),
+              point("msg_2-1", "후보: 피자", "연", type="정보", stance="없음")]
+    cl = [Cluster("c1", (ClusterPoint("msg_2-1", "같음"), ClusterPoint("msg_1-1", "같음")))]
+    board = compute_board(points, cl, [])
+    assert not board.common and [p.name for p in board.new[0].people] == ["지현"]
+    assert board.new[0].text == "피자" and set(board.new[0].evidence) == {"msg_1", "msg_2"}
+
+
+def test_facts_without_stance_still_counted():
+    """모두 입장이 없는 묶음(같은 사실)은 전처럼 사람을 센다."""
+    points = [point("msg_1-1", "서버 다운", "지현", type="정보", stance="없음"),
+              point("msg_2-1", "서버 다운", "연", type="정보", stance="없음")]
+    cl = [Cluster("c1", (ClusterPoint("msg_1-1", "같음"), ClusterPoint("msg_2-1", "같음")))]
+    assert len(compute_board(points, cl, []).common) == 1
