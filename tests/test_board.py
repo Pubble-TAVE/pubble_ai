@@ -449,7 +449,7 @@ def test_only_opponent_voiced_is_not_split():
     board = compute_board(points, cl, [])
     assert not board.split and not board.common
     item = board.new[0]
-    assert item.text == "피자" and [p.name for p in item.people] == ["지현"] and not item.opponents
+    assert item.text == "피자 반대" and [p.name for p in item.people] == ["지현"] and not item.opponents
     assert set(item.evidence) == {"msg_1", "msg_2"}
 
 

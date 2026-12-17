@@ -359,6 +359,9 @@ def compute_board(
         if not sup and not opp:
             continue
         rep_text = group.rep.text if group.rep else ""
+        # 대표가 반대 입장이면 글에 "반대"를 붙인다. 안 붙이면 둘 다 피자 반대인데 "[일치] 피자"로 읽힘 (12-17)
+        if group.rep and group.rep.stance == "반대" and rep_text and not rep_text.endswith("반대"):
+            rep_text += " 반대"
         item = Item(
             id=group.id,
             text=rep_text,
