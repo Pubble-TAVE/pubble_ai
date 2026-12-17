@@ -359,6 +359,9 @@ def compute_board(
         if not sup and not opp:
             continue
         rep_text = group.rep.text if group.rep else ""
+        # 반대 의견은 text가 "반대하는 안"이라 그대로 쓰면 찬성으로 읽힌다 ("피자 (지현, 도윤)") → "피자 반대"
+        if group.rep and group.rep.stance == "반대" and not rep_text.endswith("반대"):
+            rep_text += " 반대"
         item = Item(
             id=group.id,
             text=rep_text,
