@@ -439,3 +439,25 @@ def test_facts_without_stance_still_counted():
               point("msg_2-1", "서버 다운", "연", type="정보", stance="없음")]
     cl = [Cluster("c1", (ClusterPoint("msg_1-1", "같음"), ClusterPoint("msg_2-1", "같음")))]
     assert len(compute_board(points, cl, []).common) == 1
+
+
+def test_only_opponent_voiced_is_not_split():
+    """찬성 쪽이 정리만 한 사람뿐이고 반대 쪽만 입장이 있으면 찬성 0명 불일치가 아니라 반대한 사람의 의견으로 둔다."""
+    points = [point("msg_1-1", "후보: 피자", "연", type="정보", stance="없음"),
+              point("msg_2-1", "피자", "지현", type="의견", stance="반대")]
+    cl = [Cluster("c1", (ClusterPoint("msg_1-1", "같음"), ClusterPoint("msg_2-1", "반대")))]
+    board = compute_board(points, cl, [])
+    assert not board.split and not board.common
+    item = board.new[0]
+    assert item.text == "피자" and [p.name for p in item.people] == ["지현"] and not item.opponents
+    assert set(item.evidence) == {"msg_1", "msg_2"}
+
+
+def test_only_opponents_voiced_two_people_is_common():
+    """반대한 사람이 둘이면 서로 같은 의견이라 일치."""
+    points = [point("msg_1-1", "후보: 피자", "연", type="정보", stance="없음"),
+              point("msg_2-1", "피자", "지현", type="의견", stance="반대"),
+              point("msg_3-1", "피자", "도윤", type="의견", stance="반대")]
+    cl = [Cluster("c1", (ClusterPoint("msg_1-1", "같음"), ClusterPoint("msg_2-1", "반대"), ClusterPoint("msg_3-1", "반대")))]
+    board = compute_board(points, cl, [])
+    assert not board.split and [p.name for p in board.common[0].people] == ["지현", "도윤"]
