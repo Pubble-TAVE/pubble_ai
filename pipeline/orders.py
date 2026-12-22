@@ -18,6 +18,14 @@ AGENDAS = {
               "데이터 라벨이 기준과 안 맞음", "회의 참여율이 낮음"],
 }
 
+# 시험용 전용 안건 (학습용 AGENDAS와 겹치지 않게. 겹치면 시험 점수가 실제보다 높게 나옴, 12-15 검수)
+AGENDAS_TEST = {
+    "아이디어 모으기": ["팀 로고 컨셉 후보", "졸업 전시 부스 아이디어", "스터디 운영 방식 아이디어", "온보딩 튜토리얼 구성"],
+    "선택": ["DB를 PostgreSQL vs MongoDB", "MT 장소 고르기", "협업 툴 노션 vs 슬랙", "앱 첫 화면 시안 고르기"],
+    "진행 공유": ["기말 팀플 파트별 진행 상황", "QA 테스트 진행 상황", "행사 준비 체크리스트 점검"],
+    "문제 해결": ["결제 모듈 연동 실패", "팀원 연락 두절", "서버 비용 초과", "발표 리허설 시간 초과"],
+}
+
 NAMES = ["지민", "서연", "하준", "민재", "유진", "도윤", "수아", "예린", "현우", "채원", "시우", "다은"]
 PERSONAS = ["AI로 정리한 긴 글을 자주 올림", "말이 많고 의견이 분명함", "조용하고 짧게 반응함",
             "중간에 입장을 바꿈", "질문을 자주 함", "일을 잘 맡음", "늦게 들어와서 앞을 놓침", "농담을 자주 함"]
@@ -41,6 +49,7 @@ SITUATIONS = [
     "같은 안을 다르게 부르기 (예: 4B 모델 / 큰 쪽)",
     "안건과 관계없는 이야기로 잠깐 빠짐",
 ]
+VOTE_RATIO = 0.6  # 선택 안건 중 투표가 나오는 비율 (MVP: Pubble이 제안한 투표만. 사람이 직접 열기는 없음, 11/28)
 ENDINGS = [("결론과 할 일까지", 50), ("미결 사항이 남음", 30), ("결론 없이 끝남", 20)]
 
 
@@ -49,16 +58,16 @@ def _pick(rng: random.Random, weighted):
     return rng.choices(items, weights=weights, k=1)[0]
 
 
-def make_order(rng: random.Random, idx: int) -> dict:
+def make_order(rng: random.Random, idx: int, agendas: dict = AGENDAS) -> dict:
     form = _pick(rng, FORMS)
     n_members = rng.randint(4, 8)
     names = rng.sample(NAMES, n_members)
     start = datetime(2026, 11, 2, 20, 0) + timedelta(days=rng.randint(0, 40), hours=rng.randint(-10, 3))
-    return {
+    order = {
         "id": f"dlg_{idx:04d}",
         "form": form,
         "kind": _pick(rng, KINDS),
-        "agenda": rng.choice(AGENDAS[form]),
+        "agenda": rng.choice(agendas[form]),
         "members": [{"id": f"u{i + 1}", "name": n, "persona": rng.choice(PERSONAS)} for i, n in enumerate(names)],
         "n_messages": rng.randint(50, 100),
         "length_mix": {"긴 정리글(10줄 이상)": 20, "중간 글(2~5줄)": 50, "짧은 반응·잡담": 30},
@@ -69,8 +78,23 @@ def make_order(rng: random.Random, idx: int) -> dict:
         "ending": _pick(rng, ENDINGS),
         "reply_ratio": rng.choice([10, 20, 30, 40]),
     }
+    # 투표 여부는 따로 정함 (rng를 더 쓰면 같은 seed의 기존 주문서가 바뀌므로)
+    vrng = random.Random(f"vote:{idx}:{order['agenda']}")
+    order["vote"] = form == "선택" and vrng.random() < VOTE_RATIO
+    if order["vote"]:
+        order["vote_split"] = vote_split(vrng, n_members)
+    return order
 
 
-def make_orders(n: int, seed: int = 0, start: int = 1) -> list[dict]:
+def vote_split(rng: random.Random, n_members: int) -> list[int]:
+    """마감된 투표의 표 수 목표. 1~2명은 투표 안 할 수 있고, 이긴 쪽이 과반이지만 진 쪽도 표를 받음."""
+    voters = max(3, n_members - rng.randint(0, 2))
+    win = rng.randint(voters // 2 + 1, voters - 1)
+    return [win, voters - win]
+
+
+def make_orders(n: int, seed: int = 0, start: int = 1, split: str = "train") -> list[dict]:
+    """split "test"면 시험용 전용 안건으로 (학습용 안건과 안 겹침)."""
     rng = random.Random(seed)
-    return [make_order(rng, start + i) for i in range(n)]
+    agendas = AGENDAS_TEST if split == "test" else AGENDAS
+    return [make_order(rng, start + i, agendas) for i in range(n)]

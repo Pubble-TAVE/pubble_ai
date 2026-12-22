@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from app.schemas.board import BoardResponse, ClusterIn, PointIn, ReactionIn
 from app.schemas.common import AssignedTodo, Member, Message, Scope
 from app.schemas.facilitate import ActionType, LastAction, Participation, Stage
-from app.schemas.write import AgendaForm, Point
+from app.schemas.write import AgendaForm, ConclusionDraft, Point
 
 StepStatus = Literal["ok", "skipped", "failed", "not_ready"]
 STATE_VERSION = 1
@@ -99,3 +99,6 @@ class SummaryIn(Scope):
 
 class ConclusionIn(SummaryIn):
     existing_todos: list[AssignedTodo] = Field(default_factory=list, description="이미 할당된 할 일 (다시 만들지 않음)")
+    vote: Vote = Field(default_factory=Vote, description="이 안건의 투표. 마감(closed)이고 result가 있으면 결론에 반영")
+    previous_draft: ConclusionDraft | None = Field(None, description="수정 요청 때: 직전 결론 초안 그대로")
+    revision_request: str | None = Field(None, description="수정 요청 때: 사람이 쓴 수정 요청 글")
