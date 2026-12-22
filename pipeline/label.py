@@ -47,7 +47,7 @@ CLUSTER_SYSTEM = prompts.SYSTEM + """
 def to_messages(dialog: dict) -> list[Message]:
     return [
         Message(id=m["id"], member_id=m["speaker"], sent_at=datetime.fromisoformat(m["time"]), text=m["text"],
-                anonymous=bool(m.get("anonymous")), user_reply_to=m.get("user_reply_to"))
+                user_reply_to=m.get("user_reply_to"))
         for m in dialog["messages"]
     ]
 
@@ -126,7 +126,7 @@ async def label_dialog(order: dict, dialog: dict, claude, log: UsageLog, recent_
             for k, p in enumerate(pts, 1):
                 pid = f"{m.id}-{k}"
                 due = resolve_due(p.get("due_text"), m.sent_at.date()) if p.get("type") == "할 일" else None
-                point = {**p, "id": pid, "speaker": m.member_id, "anonymous": m.anonymous,
+                point = {**p, "id": pid, "speaker": m.member_id, "anonymous": False,
                          "due": (due.isoformat() if due else p.get("due")), "msg_index": i}
                 entry["points"].append(point)
                 all_points.append(point)

@@ -18,7 +18,6 @@ class Message(BaseModel):
     member_id: str
     sent_at: datetime
     text: str
-    anonymous: bool = Field(False, description="Pubble에게만 말하기 (채팅에는 안 보이고 현황판, AI에만 들어감)")
     user_reply_to: str | None = Field(None, description="답장 기능으로 지정한 대상 메시지 ID (답장이 아니면 null)")
 
 
@@ -39,7 +38,7 @@ class Evidenced(BaseModel):
 
 class TodoItem(BaseModel):
     task: str
-    owner_id: str
+    owner_ids: list[str] = Field(description="담당자 팀원 ID (여러 명 가능)")
     due: date | None = None
     evidence: list[str]
     existing_todo_id: str | None = Field(
@@ -54,7 +53,7 @@ class AssignedTodo(BaseModel):
 
     id: str
     task: str
-    owner_id: str
+    owner_ids: list[str]
     due: date | None = None
 
 
