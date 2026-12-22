@@ -123,9 +123,9 @@ def with_last_at(sentences: list[Evidenced], board: BoardResponse, messages: lis
     return sorted(out, key=lambda x: (x.last_at is None, x.last_at or datetime.min))
 
 
-def _quote(quote_id, messages: dict[str, Message]) -> dict:
-    """인용: 메시지 ID가 맞으면 원문과 보낸 사람을 그대로 복사 (LLM이 말을 바꾸지 않게)."""
-    m = messages.get(quote_id) if isinstance(quote_id, str) else None
+def _quote(quote_id, messages: dict[str, Message], evidence: list[str]) -> dict:
+    """인용: 그 항목의 근거 메시지 중 하나면 원문과 보낸 사람을 그대로 복사 (LLM이 말을 바꾸지 않게)."""
+    m = messages.get(quote_id) if isinstance(quote_id, str) and quote_id in evidence else None
     return {"quote_id": m.id, "quote": m.text, "speaker": m.member_id} if m else {}
 
 
@@ -343,10 +343,11 @@ class Writer:
             if decision:
                 for it, e in await checked(d.get("reasons"), "text"):
                     reasons.append(Reason(text=e.text, tag=it.get("tag"), evidence=e.evidence, verified=True,
-                                          verify_score=e.verify_score, **_quote(it.get("quote_id"), by_id)))
+                                          verify_score=e.verify_score,
+                                          **_quote(it.get("quote_id"), by_id, e.evidence)))
             other_opinions = [
                 OtherOpinion(title=e.text, evidence=e.evidence, verified=True, verify_score=e.verify_score,
-                             **_quote(it.get("quote_id"), by_id))
+                             **_quote(it.get("quote_id"), by_id, e.evidence))
                 for it, e in await checked(d.get("other_opinions"), "title")
             ]
 
@@ -431,7 +432,7 @@ def summary_template(board: BoardResponse) -> list[Evidenced]:
 
 def conclusion_template(agenda_title: str, board: BoardResponse, members: list[Member]) -> ConclusionDraft:
     """결정은 비우고, 현황판 할 일 → 할 일, 불일치·확인 필요·신규 → 미결 사항. 근거는 원문 메시지 ID."""
-    ids = {m.name: m.id for m in members}
+    ids = {m.name: m.id for m in members} | {m.id: m.id for m in members}  # 현황판 owner는 member_id (이름도 받음)
     todos = [TodoItem(task=i.text, owner_ids=[ids[i.owner]], due=_parse_date(i.due), evidence=i.evidence)
              for i in board.todos if i.owner in ids]
     open_issues = [Evidenced(text=i.text, evidence=i.evidence) for k in ("split", "need_check", "new")

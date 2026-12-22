@@ -5,7 +5,7 @@
 from datetime import date, datetime
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class Member(BaseModel):
@@ -49,12 +49,19 @@ class TodoItem(BaseModel):
 
 
 class AssignedTodo(BaseModel):
-    """이미 할당된 할 일 (진행 중, 완료)."""
+    """이미 할당된 할 일 (진행 중, 완료). 옛 형식 owner_id(한 명)도 받는다."""
 
     id: str
     task: str
     owner_ids: list[str]
     due: date | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _one_owner(cls, v):
+        if isinstance(v, dict) and "owner_ids" not in v and v.get("owner_id"):
+            v = {**v, "owner_ids": [v["owner_id"]]}
+        return v
 
 
 class WriteStatus(str, Enum):
