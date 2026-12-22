@@ -290,3 +290,24 @@ def test_conclusion_without_revision_has_no_revision_section(client, llm):
     llm.queue("conclusion", conclusion_full())
     write("conclusion", conclusion_body_timed())
     assert "이전 결론 초안" not in llm.calls[0]
+
+
+def test_existing_todos_accept_old_owner_id():
+    from app.schemas.common import AssignedTodo
+    t = AssignedTodo(id="t1", task="시안", owner_id="u2")  # 백엔드 지금 명세 (한 명)
+    assert t.owner_ids == ["u2"]
+
+
+def test_conclusion_template_keeps_todo_with_member_id_owner(client, llm):
+    llm.queue("conclusion", "깨짐", "깨짐")
+    board = {**BOARD, "todos": [item("msg_4-4", "디자인 시안 1차", ["u2"], owner="u2", evidence=["msg_4"])]}
+    d = write("conclusion", {**conclusion_body(), "board": board})["draft"]
+    assert [t["owner_ids"] for t in d["todos"]] == [["u2"]]  # 실제 현황판 owner는 member_id
+
+
+def test_quote_must_be_in_item_evidence(client, llm):
+    answer = conclusion_full()
+    answer["reasons"][0]["quote_id"] = "msg_4"  # 이 이유의 근거(msg_3)에 없는 메시지
+    llm.queue("conclusion", answer)
+    d = write("conclusion", conclusion_body_timed())["draft"]
+    assert d["reasons"][0]["quote"] is None
