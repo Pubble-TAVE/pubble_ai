@@ -54,6 +54,7 @@ async def generate_once(order, gemini, log: UsageLog):
     return dialog, raw
 
 
+gen_only = False  # --gen-only면 Gemini 생성까지만 (라벨은 나중에 --reuse로)
 cluster_claude = None  # --cluster-model을 주면 묶음 단계만 그 모델로
 
 
@@ -89,6 +90,9 @@ async def _one(order, out: Path, reuse: Path | None, gemini, claude, log: UsageL
                 return
         (out / f"{order['id']}.json").write_text(json.dumps(  # 라벨 전에 대화부터 저장 (라벨이 실패해도 --reuse 가능)
             {"order": order, "dialog": dialog, "problems": problems}, ensure_ascii=False, indent=1), encoding="utf-8")
+        if gen_only:
+            print(f"{order['id']}: 생성만, 메시지 {len(dialog.get('messages', []))}개, 생성 문제 {len(problems)}")
+            return
         if not problems:  # 반응은 Claude가 다시 붙임 (생성 LLM 반응 라벨은 틀린 게 많음, 12-15). 그 뒤 정리, 검사 다시
             dialog, problems = await react_label.relabel(order, dialog, claude, log)
             if not problems:
@@ -119,6 +123,8 @@ async def main(a):
     global cluster_claude
     if a.cluster_model:
         cluster_claude = ClaudeCaller(a.cluster_model, a.cluster_effort, os.getenv("ANTHROPIC_API_KEY"))
+    global gen_only
+    gen_only = a.gen_only
     log = UsageLog()
     sem = asyncio.Semaphore(a.parallel)
     if a.reuse:  # 저장된 주문서를 그대로 (seed, start를 몰라도 됨)
@@ -126,11 +132,11 @@ async def main(a):
     else:
         orders = make_orders(a.n, seed=a.seed, start=a.start, split=a.split)
         if a.resume:  # 중간에 끊긴 실행 이어 하기: 대화가 이미 생성된 주문서는 건너뜀 (라벨 실패는 --reuse로 따로)
-            done = {f.stem for f in out.glob("dlg_*.json") if "dialog" in json.loads(f.read_text(encoding="utf-8"))}
+            done = {f.stem for d in [out, *map(Path, a.skip_dir)] for f in d.glob("dlg_*.json") if "dialog" in json.loads(f.read_text(encoding="utf-8"))}
             orders = [o for o in orders if o["id"] not in done]
             print(f"이어 하기: 이미 생성된 {len(done)}개 건너뜀, {len(orders)}개 생성")
     await asyncio.gather(*(one(o, out, Path(a.reuse) if a.reuse else None, gemini, claude, log, sem) for o in orders))
-    with (out / "usage.jsonl").open("w", encoding="utf-8") as f:
+    with (out / "usage.jsonl").open("a" if a.resume else "w", encoding="utf-8") as f:
         for u in log.rows:
             f.write(json.dumps(asdict(u), ensure_ascii=False) + "\n")
     text = f"effort: {a.effort}, 생성: {a.gemini_model}\n\n" + report(log.rows, len(orders))
@@ -152,5 +158,7 @@ if __name__ == "__main__":
     ap.add_argument("--gemini-model", default=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"))
     ap.add_argument("--out", default="data/raw/test10")
     ap.add_argument("--reuse", default=None)
+    ap.add_argument("--gen-only", action="store_true")  # 대화만 생성 (Claude 비용 없음)
+    ap.add_argument("--skip-dir", action="append", default=[])  # --resume에서 이미 만든 대화가 있는 다른 폴더
     ap.add_argument("--parallel", type=int, default=3)
     asyncio.run(main(ap.parse_args()))
