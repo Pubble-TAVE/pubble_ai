@@ -38,7 +38,7 @@ def recover(d: dict) -> list[str] | None:
             entry["points"] = []
             for k, p in enumerate(pts, 1):
                 due = resolve_due(p.get("due_text"), m.sent_at.date()) if p.get("type") == "할 일" else None
-                entry["points"].append({**p, "id": f"{m.id}-{k}", "speaker": m.member_id, "anonymous": m.anonymous,
+                entry["points"].append({**p, "id": f"{m.id}-{k}", "speaker": m.member_id, "anonymous": False,
                                         "due": due.isoformat() if due else p.get("due"), "msg_index": i})
             entry["problems"] = []
             fixed.append(m.id)

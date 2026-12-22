@@ -47,8 +47,8 @@ MEMBERS = [{"id": "u1", "name": "지민"}, {"id": "u2", "name": "서연"}, {"id"
 SCOPE = {"project_id": "p1", "chat_room_id": "c1", "agenda_id": "a1"}
 
 
-def msg(i, member, text, anonymous=False, reply=None, at="2026-11-24T21:10:00+09:00"):
-    return {"id": i, "member_id": member, "sent_at": at, "text": text, "anonymous": anonymous, "user_reply_to": reply}
+def msg(i, member, text, reply=None, at="2026-11-24T21:10:00+09:00"):
+    return {"id": i, "member_id": member, "sent_at": at, "text": text, "user_reply_to": reply}
 
 
 def item(i, text, people, opponents=(), owner=None, due=None, evidence=()):

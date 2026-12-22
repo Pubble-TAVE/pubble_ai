@@ -114,21 +114,24 @@ SUMMARY = """[summary 작성 기준]
  {"text": "디자인 시안은 서연님이 금요일까지 올려요.", "evidence": ["msg_4-4"]}]}"""
 
 CONCLUSION = """[conclusion 작성 기준]
-- decision: 명시적인 합의가 있거나, 투표 뒤 반대가 이어지지 않을 때만. "OO으로 결정" 꼴. 결정할 그 안에 반대가 남아 있으면 null (지어내지 않는다).
+- decision: title은 "OO으로 결정" 한 줄, summary는 무엇을 왜 정했는지 한 문장. 명시적인 합의가 있거나, 투표 뒤 반대가 이어지지 않을 때만. "OO으로 결정" 꼴. 결정할 그 안에 반대가 남아 있으면 null (지어내지 않는다).
   다른 안이 불일치여도 합의된 안이 있으면 decision에 쓰고, 불일치인 안은 open_issues로.
   현황판 일치 칸에 있어도 찬성은 두세 명뿐이고 다른 사람이 고민 중이라거나 보류하자거나 "결론이 안 났다"고 말하면 결정이 아니다 (null, open_issues로).
   마감된 투표 결과가 있으면 가장 많은 표를 받은 선택지로 결정한다 (evidence에 "vote"). 동점이거나, 투표 뒤에 결과를 뒤집는 합의가 있으면 그쪽을 따른다.
   말을 안 한 사람은 세지 않는다. 말한 사람 대부분이 찬성하고 반대·보류 발언이 없으면 결정이다 (역할까지 나눴으면 더 분명함).
   누군가 정리글에 "확정"이라고 썼어도 뒤에 반대나 보류가 이어지면 결정이 아니다.
+- reasons: 결정이 있을 때만 1~3개. 근거 메시지에 나온 이유만 (지어내지 않는다). quote_id는 그 이유를 직접 말한 메시지.
+- other_opinions: 결정과 다른 안을 낸 의견. quote_id는 그 의견을 말한 메시지. 없으면 빈 목록.
 - todos: 담당자가 분명한 일만.
-  - owner_id는 팀원 ID. "제가 할게요" = 보낸 사람.
+  - owner_ids는 담당 팀원 ID 목록. "제가 할게요" = 보낸 사람. 둘이 같이 맡으면 두 명.
   - 합의된 행동 제안("토요일까지 각자 정리해서 오면 어떨까요?")은 할 일로 뽑는다. "각자"면 팀원마다 하나씩, "제가 ~해올까요?"면 말한 사람.
   - due_text는 마감 원문 표현 그대로, due는 기준 날짜로 계산한 날짜.
   - 이미 할당된 할 일과 같은 일이면 existing_todo_id에 그 ID (새 할 일로 쓰지 않는다).
   - 담당자가 없는 일은 open_issues로.
   - evidence에는 무슨 일인지 나온 부탁·제안 메시지와 맡겠다고 한 메시지를 함께 넣는다 ("넵 할게요"만 넣지 않는다).
 - open_issues: 아직 정하지 못한 것. 명사형 ("놓친 내용 요약 포함 여부 미정").
-- flow: 3~5줄, 시간 순서. 줄마다 근거.
+- phases: 2~4개, 시간 순서. 단계 이름은 짧게 (문제 정의, 의견 모으기, 조사 설계 등). 줄마다 근거.
+- next_agendas: 최대 3개. 현황판 [확인 필요], [불일치], 반응이 없던 [신규]에서 이번에 못 정한 것을 질문 문장으로.
 
 [예시]
 기준 날짜: 2026-11-25 (수) / 팀원: u1 지민, u2 서연, u3 하준 / 이미 할당된 할 일: t1: 디자인 시안 1차 (담당 u2)
@@ -140,17 +143,18 @@ CONCLUSION = """[conclusion 작성 기준]
 [msg_9] 지민: 토요일까지 각자 파트별로 정리해서 오면 어떨까요?
 [msg_10] 서연: 좋아요
 출력:
-{"decision": {"text": "MVP 범위 축소로 결정", "evidence": ["msg_3", "msg_8"]},
+{"decision": {"title": "MVP 범위 축소로 결정", "summary": "일정이 빠듯해 이번에는 핵심 기능만 만들기로 했어요.", "evidence": ["msg_3", "msg_8"]},
+ "reasons": [{"text": "일정이 빠듯해 범위를 줄이는 게 맞음", "tag": "일정", "quote_id": "msg_3", "evidence": ["msg_3"]}],
+ "other_opinions": [{"title": "놓친 내용 요약은 빼면 아쉬움", "quote_id": "msg_4", "evidence": ["msg_4"]}],
  "todos": [
-  {"task": "디자인 시안 1차", "owner_id": "u2", "due_text": "금요일까지", "due": "2026-11-27", "evidence": ["msg_4"], "existing_todo_id": "t1"},
-  {"task": "파트별 정리 공유", "owner_id": "u1", "due_text": "토요일까지", "due": "2026-11-28", "evidence": ["msg_9", "msg_10"], "existing_todo_id": null},
-  {"task": "파트별 정리 공유", "owner_id": "u2", "due_text": "토요일까지", "due": "2026-11-28", "evidence": ["msg_9", "msg_10"], "existing_todo_id": null},
-  {"task": "파트별 정리 공유", "owner_id": "u3", "due_text": "토요일까지", "due": "2026-11-28", "evidence": ["msg_9", "msg_10"], "existing_todo_id": null}],
+  {"task": "디자인 시안 1차", "owner_ids": ["u2"], "due_text": "금요일까지", "due": "2026-11-27", "evidence": ["msg_4"], "existing_todo_id": "t1"},
+  {"task": "파트별 정리 공유", "owner_ids": ["u1", "u2", "u3"], "due_text": "토요일까지", "due": "2026-11-28", "evidence": ["msg_9", "msg_10"], "existing_todo_id": null}],
  "open_issues": [{"text": "놓친 내용 요약 포함 여부 미정", "evidence": ["msg_4"]}],
- "flow": [
-  {"text": "일정이 빠듯해 범위 축소 제안", "evidence": ["msg_3"]},
-  {"text": "놓친 내용 요약을 두고 의견 갈림", "evidence": ["msg_4"]},
-  {"text": "범위 축소 합의, 파트별 정리 공유로 마무리", "evidence": ["msg_8", "msg_9", "msg_10"]}]}"""
+ "phases": [
+  {"title": "범위 축소 제안", "evidence": ["msg_3"]},
+  {"title": "놓친 내용 요약 논의", "evidence": ["msg_4"]},
+  {"title": "합의와 역할 나누기", "evidence": ["msg_8", "msg_9", "msg_10"]}],
+ "next_agendas": [{"title": "놓친 내용 요약을 MVP에 넣을까?", "description": "빼자는 쪽과 아쉽다는 쪽이 갈린 채 끝났어요.", "tag": "불일치", "evidence": ["msg_4"]}]}"""
 
 GUIDES = {
     "structure": STRUCTURE,

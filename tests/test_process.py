@@ -180,10 +180,11 @@ def test_summary_and_conclusion_take_state(client, llm):
     r = client.post("/write/summary", json={**base, "state": state}).json()
     assert r["status"] == "ok" and "c1: MVP 범위 줄이기 (지민, 서연)" in llm.calls[-1]
 
-    llm.queue("conclusion", {"decision": {"text": "MVP 범위 축소", "evidence": ["msg_1", "msg_2"]}, "todos": [],
-                             "open_issues": [], "flow": [{"text": "범위 축소에 동의", "evidence": ["msg_2"]}]})
+    llm.queue("conclusion", {"decision": {"title": "MVP 범위 축소", "summary": "범위를 줄여요.",
+                                          "evidence": ["msg_1", "msg_2"]}, "todos": [],
+                             "open_issues": [], "phases": [{"title": "범위 축소에 동의", "evidence": ["msg_2"]}]})
     r = client.post("/write/conclusion", json={**base, "state": state, "existing_todos": []}).json()
-    assert r["status"] == "ok" and r["draft"]["decision"]["text"] == "MVP 범위 축소"
+    assert r["status"] == "ok" and r["draft"]["decision"]["title"] == "MVP 범위 축소"
     assert "[msg_2] 서연" in llm.calls[-1] and "2026-11-26" in llm.calls[-1]  # 근거 메시지, 기준 날짜는 state에서
 
 

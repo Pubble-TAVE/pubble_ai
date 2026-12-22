@@ -9,7 +9,7 @@
 import asyncio
 import json
 import logging
-from datetime import date
+from datetime import date, datetime
 from typing import Awaitable, Callable
 
 from pydantic import ValidationError
@@ -21,11 +21,17 @@ from app.schemas.write import (
     ConclusionDraft,
     ConclusionRequest,
     ConclusionResponse,
+    Decision,
+    NextAgenda,
+    OtherOpinion,
+    Phase,
     Point,
+    Reason,
     StructureRequest,
     StructureResponse,
     SummaryRequest,
     SummaryResponse,
+    SummarySentence,
 )
 from app.services import prompts
 from app.services.dates import resolve_due
@@ -43,11 +49,10 @@ class Unusable(Exception):
 
 
 def _evidence_map(messages: list[Message], members: list[Member]) -> dict[str, Evidence]:
-    """메시지 ID → 근거 (ID, 보낸 사람 이름, 내용). 익명 메시지는 이름 대신 '익명'."""
+    """메시지 ID → 근거 (ID, 보낸 사람 이름, 내용)."""
     names = {m.id: m.name for m in members}
     return {
-        m.id: Evidence(message_id=m.id, speaker="익명" if m.anonymous else names.get(m.member_id, "알 수 없음"),
-                       text=m.text)
+        m.id: Evidence(message_id=m.id, speaker=names.get(m.member_id, "알 수 없음"), text=m.text)
         for m in messages
     }
 
@@ -90,6 +95,38 @@ def _parse_date(s) -> date | None:
         return date.fromisoformat(s) if s else None
     except (TypeError, ValueError):
         return None
+
+
+def _item_messages(board: BoardResponse) -> dict[str, list[str]]:
+    """현황판 항목 ID → 그 항목의 근거 메시지 ID (항목, 사람, 반대 사람 근거 전부)."""
+    out: dict[str, list[str]] = {}
+    for key in ("common", "split", "new", "need_check", "todos"):
+        for i in getattr(board, key):
+            ids = list(i.evidence)
+            for p in [*i.people, *i.opponents]:
+                ids += p.evidence
+            out[i.id] = ids
+    return out
+
+
+def with_last_at(sentences: list[Evidenced], board: BoardResponse, messages: list[Message]) -> list[SummarySentence]:
+    """요약 문장마다 근거 메시지 중 마지막 시각을 붙이고 그 순서로 정렬 (시각을 모르는 문장은 뒤로).
+
+    요약 근거는 현황판 항목 ID라서 항목 → 메시지 → 보낸 시각으로 찾아간다.
+    """
+    at = {m.id: m.sent_at for m in messages}
+    by_item = _item_messages(board)
+    out = []
+    for s in sentences:
+        times = [at[mid] for iid in s.evidence for mid in by_item.get(iid, []) if mid in at]
+        out.append(SummarySentence(**s.model_dump(), last_at=max(times) if times else None))
+    return sorted(out, key=lambda x: (x.last_at is None, x.last_at or datetime.min))
+
+
+def _quote(quote_id, messages: dict[str, Message]) -> dict:
+    """인용: 메시지 ID가 맞으면 원문과 보낸 사람을 그대로 복사 (LLM이 말을 바꾸지 않게)."""
+    m = messages.get(quote_id) if isinstance(quote_id, str) else None
+    return {"quote_id": m.id, "quote": m.text, "speaker": m.member_id} if m else {}
 
 
 class Writer:
@@ -251,8 +288,10 @@ class Writer:
         res, src, n = await self._run("summary", prompt, post)
         sentences = res[0] if res else []
         if not sentences:  # 못 썼거나 전부 걸러짐 → 템플릿
-            return SummaryResponse(status=WriteStatus.template, attempts=n, sentences=summary_template(req.board))
-        return SummaryResponse(status=WriteStatus.ok, source=src, attempts=n, sentences=sentences)
+            return SummaryResponse(status=WriteStatus.template, attempts=n,
+                                   sentences=with_last_at(summary_template(req.board), req.board, req.messages))
+        return SummaryResponse(status=WriteStatus.ok, source=src, attempts=n,
+                               sentences=with_last_at(sentences, req.board, req.messages))
 
     # ---------- 결론 ----------
     async def conclusion(self, req: ConclusionRequest) -> ConclusionResponse:
@@ -262,55 +301,112 @@ class Writer:
         if req.vote_result:  # 투표 결과도 근거로 씀 (검증은 "투표 결과: A 4표, B 1표" 문장 기준)
             valid[prompts.VOTE_ID] = Evidence(message_id=prompts.VOTE_ID, speaker="투표",
                                               text="투표 결과: " + prompts.vote_counts(req.vote_result))
+        by_id = {m.id: m for m in req.evidence_messages}
         order = [m.id for m in req.evidence_messages]
         names = {m.id: m.name for m in req.members}
         existing = {t.id for t in req.existing_todos}
         prompt = prompts.conclusion(
             req.agenda_title, req.members, req.board, req.evidence_messages, req.base_date, req.existing_todos,
             req.vote_result,
+            previous_draft=req.previous_draft.model_dump(mode="json") if req.previous_draft else None,
+            revision_request=req.revision_request,
         )
+
+        async def checked(items, text_key: str):
+            """근거 ID 확인 + 검증을 통과한 것만 (원래 dict, 검증 결과)."""
+            out = []
+            for it in items or []:
+                if not isinstance(it, dict):
+                    continue
+                kept, _ = await self._clean("conclusion", [{"text": it.get(text_key) or "",
+                                                            "evidence": it.get("evidence", [])}], valid)
+                if kept:
+                    out.append((it, kept[0]))
+            return out
+
+        def ids_only(evidence) -> list[str]:
+            return [i for i in evidence or [] if i in valid]
 
         async def post(d):
             decision = None
             if d.get("decision"):
-                kept, _ = await self._clean("conclusion", [d["decision"]], valid)
-                decision = kept[0] if kept else None  # 근거가 안 맞으면 결론 없음으로
+                dec = d["decision"]
+                title, summary = (dec.get("title") or "").strip(), (dec.get("summary") or "").strip()
+                kept, _ = await self._clean(
+                    "conclusion", [{"text": f"{title}. {summary}" if summary else title,
+                                    "evidence": dec.get("evidence", [])}], valid)
+                if kept and title:  # 근거가 안 맞으면 결론 없음으로
+                    decision = Decision(title=title, summary=summary, evidence=kept[0].evidence,
+                                        verified=True, verify_score=kept[0].verify_score)
+
+            reasons = []
+            if decision:
+                for it, e in await checked(d.get("reasons"), "text"):
+                    reasons.append(Reason(text=e.text, tag=it.get("tag"), evidence=e.evidence, verified=True,
+                                          verify_score=e.verify_score, **_quote(it.get("quote_id"), by_id)))
+            other_opinions = [
+                OtherOpinion(title=e.text, evidence=e.evidence, verified=True, verify_score=e.verify_score,
+                             **_quote(it.get("quote_id"), by_id))
+                for it, e in await checked(d.get("other_opinions"), "title")
+            ]
 
             todos, moved = [], []
             for t in d.get("todos") or []:
-                owner = t.get("owner_id")
-                if owner not in names:  # 담당자가 없으면 할 일이 아니라 미결 사항
-                    moved.append({"text": t.get("task", ""), "evidence": t.get("evidence", [])})
-                    continue
+                raw = t.get("owner_ids") or ([t["owner_id"]] if t.get("owner_id") else [])
+                owners = [o for o in dict.fromkeys(raw) if o in names]
                 ev = [i for i in t.get("evidence", []) if i in valid]
                 context = _context_ids(ev, order, self.todo_context)  # 할 일: 앞 메시지를 같이 봄
-                if not owner_in_evidence(names[owner], [valid[i] for i in context + ev]):
-                    # 담당자가 없을 때처럼 미결 사항으로 (내용까지 버리지 않음)
-                    log.info("담당자 근거 없음 → 미결 사항으로 (conclusion): %s", t["task"])
+                premise = [valid[i] for i in context + ev]
+                owners = [o for o in owners if owner_in_evidence(names[o], premise)]
+                if not owners:  # 담당자가 없거나 근거에 안 나오면 미결 사항으로 (내용까지 버리지 않음)
+                    log.info("담당자 근거 없음 → 미결 사항으로 (conclusion): %s", t.get("task"))
                     moved.append({"text": t.get("task", ""), "evidence": t.get("evidence", [])})
                     continue
                 item = {"text": t["task"], "evidence": t.get("evidence", []), "_context": context,
-                        "_verify_text": _todo_sentence(t["task"], names[owner], t.get("due_text"))}
+                        "_verify_text": _todo_sentence(t["task"], ", ".join(names[o] for o in owners),
+                                                       t.get("due_text"))}
                 kept, _ = await self._clean("conclusion", [item], valid)
                 if not kept:
                     continue
                 todos.append(TodoItem(
-                    task=t["task"], owner_id=owner,
+                    task=t["task"], owner_ids=owners,
                     due=resolve_due(t.get("due_text"), req.base_date) or _parse_date(t.get("due")),
                     evidence=kept[0].evidence,
                     existing_todo_id=t.get("existing_todo_id") if t.get("existing_todo_id") in existing else None,
                     verified=True, verify_score=kept[0].verify_score,
                 ))
             open_issues, _ = await self._clean("conclusion", (d.get("open_issues") or []) + moved, valid)
-            flow, _ = await self._clean("conclusion", d.get("flow"), valid)
-            return ConclusionDraft(decision=decision, todos=todos, open_issues=open_issues, flow=flow)
+
+            # 단계 이름과 다음 안건 질문은 사실 주장이 아니라서 검증 없이 근거 ID만 확인
+            phases = []
+            for p in d.get("phases") or []:
+                ev = ids_only(p.get("evidence"))
+                if (p.get("title") or "").strip() and ev:
+                    times = [by_id[i].sent_at for i in ev if i in by_id]
+                    phases.append(Phase(title=p["title"].strip(), start_at=min(times) if times else None,
+                                        evidence=ev))
+            phases.sort(key=lambda x: (x.start_at is None, x.start_at or datetime.min))
+            next_agendas = []
+            for a in d.get("next_agendas") or []:
+                ev = ids_only(a.get("evidence"))
+                if (a.get("title") or "").strip() and ev and a.get("tag") in ("확인 필요", "불일치", "신규"):
+                    next_agendas.append(NextAgenda(title=a["title"].strip(), description=a.get("description"),
+                                                   tag=a["tag"], evidence=ev))
+            return ConclusionDraft(decision=decision, reasons=reasons, other_opinions=other_opinions, todos=todos,
+                                   open_issues=open_issues, phases=phases, next_agendas=next_agendas[:3],
+                                   brief=brief(req.agenda_title, decision))
 
         draft, src, n = await self._run("conclusion", prompt, post,
                                         plan=[(self.conclusion_client, 1 + self.max_retries)])
-        if draft is None or not (draft.decision or draft.todos or draft.open_issues or draft.flow):
+        if draft is None or not (draft.decision or draft.todos or draft.open_issues or draft.phases):
             return ConclusionResponse(status=WriteStatus.template, attempts=n,
-                                      draft=conclusion_template(req.board, req.members))
+                                      draft=conclusion_template(req.agenda_title, req.board, req.members))
         return ConclusionResponse(status=WriteStatus.ok, source=src, attempts=n, draft=draft)
+
+
+def brief(agenda_title: str, decision: Decision | None) -> str:
+    """회의록 카드 한 줄. LLM 없이 안건 제목과 결정으로 만든다."""
+    return f"주요 논의: {agenda_title} 결정 사항: {decision.title if decision else '결론 없음'}"
 
 
 # ---------- 템플릿 대체 (LLM이 못 썼을 때 현황판 그대로) ----------
@@ -333,11 +429,11 @@ def summary_template(board: BoardResponse) -> list[Evidenced]:
     return out
 
 
-def conclusion_template(board: BoardResponse, members: list[Member]) -> ConclusionDraft:
+def conclusion_template(agenda_title: str, board: BoardResponse, members: list[Member]) -> ConclusionDraft:
     """결정은 비우고, 현황판 할 일 → 할 일, 불일치·확인 필요·신규 → 미결 사항. 근거는 원문 메시지 ID."""
     ids = {m.name: m.id for m in members}
-    todos = [TodoItem(task=i.text, owner_id=ids[i.owner], due=_parse_date(i.due), evidence=i.evidence)
+    todos = [TodoItem(task=i.text, owner_ids=[ids[i.owner]], due=_parse_date(i.due), evidence=i.evidence)
              for i in board.todos if i.owner in ids]
     open_issues = [Evidenced(text=i.text, evidence=i.evidence) for k in ("split", "need_check", "new")
                    for i in getattr(board, k)]
-    return ConclusionDraft(decision=None, todos=todos, open_issues=open_issues, flow=[])
+    return ConclusionDraft(decision=None, todos=todos, open_issues=open_issues, brief=brief(agenda_title, None))
