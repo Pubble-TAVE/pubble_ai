@@ -45,6 +45,7 @@ app/
   llm/anthropic_client.py    Claude Haiku 5.5 (effort, system 프롬프트 캐싱)
   llm/openai_compat.py       llama-server(Qwen3, non-thinking), OpenAI 호환 모델
   services/prompts.py        task별 user 프롬프트 (선생 LLM, 자체 모델, 학습 데이터가 같은 형식)
+  services/short_format.py   구조화의 짧은 형식 (자체 모델용 입력, 한 줄 출력 ↔ JSON)
   services/teacher_guides.py 선생 LLM에만 붙이는 작성 기준 + 예시 (v2 기준)
   services/writer.py         LLM → JSON → 형식 확인 → 검증 → 재시도 → 대체
   services/verifier.py       검증기 연결 지점: verify(task, 문장, 근거[ID, 이름, 내용]) → passed, score, reason (연 NLI로 교체)
@@ -54,6 +55,7 @@ pipeline/                    가상 대화 데이터: 주문서(orders) → Gemi
 tests/                       가짜 LLM 테스트
 scripts/try_teacher.py       예시 대화로 Claude 3개 task 돌려보기 (effort 비교)
 scripts/make_dialogs.py      대화 N개 생성 + 라벨 + 비용 계산
+scripts/make_train_data.py   라벨 끝난 대화 → 학습용, 점검용, 시험지 jsonl (API 안 부름)
 ```
 
 ## 처리 흐름 (writer.py)
