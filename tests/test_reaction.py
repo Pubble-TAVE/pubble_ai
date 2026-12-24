@@ -116,3 +116,10 @@ def test_guide_has_addon_rule():
     """동의, 반대에 말이 덧붙으면 새 이유나 새 안이 있을 때만 내용 있음. 데이터 기준 v2와 같게."""
     assert "새 이유나 새 안이 있으면 내용 있음" in GUIDE
     assert "맞아요 조절이 필요해 보여요" in GUIDE
+
+
+def test_guide_has_summary_and_greeting_rule():
+    """결정을 알리는 정리글에 단 "넵"은 확인, 결정을 묻는 정리글이면 동의, 인사만 하면 잡담."""
+    assert "결정을 알리는 정리글" in GUIDE
+    assert "결정을 물으며 끝나면 동의" in GUIDE
+    assert "인사만 한 말" in GUIDE
