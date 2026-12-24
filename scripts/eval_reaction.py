@@ -2,6 +2,8 @@
 
     python -m scripts.eval_reaction --data data/raw/test10                 (규칙 기준선, 비용 없음)
     python -m scripts.eval_reaction --data data/raw/test10 --model claude  (반응 분류 함수, Claude 비용 듦)
+    python -m scripts.eval_reaction --data <시험지> --model local --label-model models/<라벨> --target-model models/<대상>
+                                                                           (학습한 작은 모델, 비용 없음)
 
 보는 것
 - 라벨 정확도: 메시지마다 내용 있음 / 동의 / 반대 / 확인 / 잡담이 정답과 같은지 (+ 라벨별 혼동표)
@@ -29,7 +31,7 @@ RECENT_N = 5  # /process-message가 보내는 최근 메시지 수 (3~5개)
 def load_dialogs(folder: Path) -> list[dict]:
     """dlg_*.json에서 대화를 읽는다. 형식 검사에 걸려 버린 대화(problems가 있음)는 뺀다."""
     out = []
-    for f in sorted(folder.glob("dlg_*.json")):
+    for f in sorted(folder.glob("*dlg_*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))
         if d.get("problems"):  # make_dialogs가 버린 대화도 저장함 (라벨 없음)
             continue
@@ -96,6 +98,62 @@ async def run_claude(dialogs: list[dict]) -> dict[tuple[str, str], dict]:
         for m, recent in cases(d):
             r = await clf.classify(msg(m), [msg(x) for x in recent], members)
             preds[(d["id"], m["id"])] = {"reaction": r.reaction, "reply_to": r.reply_to}
+    return preds
+
+
+def run_local(dialogs: list[dict], label_dir: str, target_dir: str | None = None,
+              batch: int = 32) -> dict[tuple[str, str], dict]:
+    """학습한 작은 모델로 분류 (train_reaction, train_target 결과 폴더). 비용 없음.
+
+    라벨: 라벨 모델. 대상(동의, 반대, 확인만): 답장이면 그 메시지, 아니면 대상 모델(없으면 규칙 기준선과 같은 규칙).
+    입력 모양은 학습 때와 같게 reaction_data의 함수로 만든다.
+    """
+    import torch
+    from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+    from scripts.reaction_data import label_examples, line
+    from scripts.train_reaction import pick_device
+    from scripts.train_target import first
+
+    device = pick_device()
+
+    def load(path):
+        tok = AutoTokenizer.from_pretrained(path)
+        return tok, AutoModelForSequenceClassification.from_pretrained(path).to(device).eval()
+
+    def run(tok, model, firsts, seconds, max_len):
+        out = []
+        with torch.no_grad():
+            for i in range(0, len(firsts), batch):
+                enc = tok(firsts[i:i + batch], seconds[i:i + batch], truncation="longest_first", max_length=max_len,
+                          padding=True, return_tensors="pt").to(device)
+                out += model(**enc).logits.softmax(-1).tolist()
+        return out
+
+    ltok, lmodel = load(label_dir)
+    id2label = lmodel.config.id2label
+    rows = [e for d in dialogs for e in label_examples(d)]
+    probs = run(ltok, lmodel, [e["context"] or "(앞 메시지 없음)" for e in rows], [e["text"] for e in rows], 256)
+    labels = {(e["dialog"], e["id"]): id2label[max(range(len(p)), key=p.__getitem__)] for e, p in zip(rows, probs)}
+
+    target = load(target_dir) if target_dir else None
+    preds = {}
+    for d in dialogs:
+        names = {x["id"]: x["name"] for x in d["members"]}
+        for m, recent in cases(d):
+            key = (d["id"], m["id"])
+            reaction = labels[key]
+            reply_to = None
+            if reaction in REPLY_KINDS:
+                if m.get("user_reply_to"):
+                    reply_to = m["user_reply_to"]
+                elif recent and target:
+                    cands = [{"distance": len(recent) - k, "candidate": line(c, names)} for k, c in enumerate(recent)]
+                    s = run(*target, [first(c) for c in cands], [line(m, names)] * len(cands), 192)
+                    reply_to = recent[max(range(len(s)), key=lambda k: s[k][1])]["id"]
+                else:
+                    reply_to = rule_baseline({**m, "text": "ㅇㅋ"}, recent)["reply_to"]  # 규칙과 같은 대상 고르기
+            preds[key] = {"reaction": reaction, "reply_to": reply_to}
     return preds
 
 
@@ -175,7 +233,9 @@ def report(s: dict, name: str, examples: int = 2) -> str:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", default="data/raw/test10")
-    ap.add_argument("--model", choices=["rule", "claude"], default="rule")
+    ap.add_argument("--model", choices=["rule", "claude", "local"], default="rule")
+    ap.add_argument("--label-model", default=None, help="--model local: train_reaction 결과 폴더")
+    ap.add_argument("--target-model", default=None, help="--model local: train_target 결과 폴더 (없으면 대상은 규칙)")
     ap.add_argument("--out", default=None, help="틀린 메시지 목록을 저장할 폴더 (기본: 데이터 폴더/eval_<model>)")
     a = ap.parse_args()
 
@@ -183,6 +243,10 @@ def main():
     dialogs = load_dialogs(folder)
     if a.model == "claude":
         preds = asyncio.run(run_claude(dialogs))
+    elif a.model == "local":
+        if not a.label_model:
+            ap.error("--model local은 --label-model이 필요해요")
+        preds = run_local(dialogs, a.label_model, a.target_model)
     else:
         preds = {(d["id"], m["id"]): rule_baseline(m, recent) for d in dialogs for m, recent in cases(d)}
     s = score(dialogs, preds)
