@@ -78,6 +78,8 @@ def main():
     ap.add_argument("--max-len", type=int, default=256)
     ap.add_argument("--max-steps", type=int, default=None, help="이만큼만 학습 (돌아가는지 확인용)")
     ap.add_argument("--class-weight", action="store_true", help="적은 라벨(반대 등)에 손실 가중치")
+    ap.add_argument("--weight-power", type=float, default=1.0,
+                    help="--class-weight의 세기. 1이면 그대로, 0.5면 제곱근으로 약하게, 0이면 가중치 없음과 같음")
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
@@ -97,7 +99,7 @@ def main():
     loss_fn = torch.nn.CrossEntropyLoss()
     if a.class_weight:  # 많을수록 작게: 전체 수 / (라벨 수 x 그 라벨 수)
         c = Counter(r["label"] for r in train)
-        w = [len(train) / (len(LABELS) * max(c[k], 1)) for k in LABELS]
+        w = [(len(train) / (len(LABELS) * max(c[k], 1))) ** a.weight_power for k in LABELS]
         loss_fn = torch.nn.CrossEntropyLoss(weight=torch.tensor(w, dtype=torch.float, device=device))
         print("라벨 가중치: " + ", ".join(f"{k} {x:.2f}" for k, x in zip(LABELS, w)))
 
