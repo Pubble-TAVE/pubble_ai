@@ -19,7 +19,7 @@ from app.schemas.common import WriteStatus
 from app.schemas.facilitate import LastAction, Participation
 from app.schemas.common import Message
 from app.schemas.process import (
-    Action, Button, ConclusionIn, NewPoint, ProcessRequest, ProcessResponse, ReactionOut, State, Steps, SummaryIn,
+    Action, ConclusionIn, NewPoint, ProcessRequest, ProcessResponse, ReactionOut, State, Steps, SummaryIn,
 )
 from app.schemas.relate import RelatePoint
 from app.schemas.write import ConclusionRequest, OpenItem, StructureRequest, SummaryRequest
@@ -33,7 +33,6 @@ log = logging.getLogger(__name__)
 
 _STRUCTURE_STEP = {WriteStatus.ok: "ok", WriteStatus.skipped: "skipped", WriteStatus.failed: "failed"}
 _KEEP_ACTIONS = 20  # last_actions는 최근 것만 (같은 멘트 반복 방지에 충분)
-_BUTTON_ACTIONS = {"투표 열기": "open_vote", "종료": "end"}  # 진행 규칙의 버튼 글자 → 백엔드가 분기할 값
 
 
 class Processor:
@@ -112,8 +111,8 @@ class Processor:
                     participation=participation, last_actions=st.last_actions,
                     vote_closed=req.vote.status == "closed",
                 )
-                action = Action(type=f.type, text=f.text, targets=f.targets,
-                                buttons=[Button(label=b, action=_BUTTON_ACTIONS.get(b, b)) for b in f.buttons])
+                action = Action(type=f.type, title=f.title, lines=f.lines, note=f.note, buttons=f.buttons,
+                                vote=f.vote, text=f.as_text(), targets=f.targets)
                 stage = f.stage
                 if f.type != "none":
                     last_actions.append(LastAction(type=f.type, at=msg.sent_at, targets=f.targets,
