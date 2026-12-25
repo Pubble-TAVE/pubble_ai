@@ -151,7 +151,7 @@ def describe(m: dict, res: dict, names: dict, logs: list[str], verifies: list[di
     if action.get("type", "none") != "none":
         targets = ", ".join(names.get(t, t) for t in action.get("targets", []))
         buttons = ", ".join(b["label"] for b in action.get("buttons", []))
-        lines.append(f"- **진행 멘트** ({action['type']}): {action.get('text')}"
+        lines.append(f"- **진행 멘트** ({action['type']}): {(action.get('text') or '').replace(chr(10), ' / ')}"
                      + (f" / 지목: {targets}" if targets else "") + (f" / 버튼: {buttons}" if buttons else ""))
     return lines
 

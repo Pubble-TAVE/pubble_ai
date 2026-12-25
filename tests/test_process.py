@@ -69,8 +69,8 @@ def test_agree_skips_structure_and_counts_on_board(llm):
     assert r.state.reactions[-1].reaction == "동의" and r.state.reactions[-1].reply_to == "msg_3"
     common = r.board.common[0]
     assert common.text == "MVP 범위 줄이기" and len(common.people) == 2  # 동의가 인원수에 들어감
-    assert r.steps.facilitate == "ok" and r.action.type == "message"  # 처음 불린 메시지 → 안건 시작 멘트
-    assert r.state.last_actions[-1].template == "start" and r.state.stage == "의견 수집"
+    assert r.steps.facilitate == "ok" and r.action.type == "none"  # 안건 시작 카드는 백엔드가 보냄
+    assert r.state.last_actions == [] and r.state.stage == "의견 수집"
 
 
 def test_reaction_failure_goes_to_structure(llm):
@@ -114,6 +114,8 @@ def test_facilitate_sees_current_message_and_returns_template(llm):
     # 이번 반대로 불일치가 생겨 일치, 불일치, 신규가 처음 다 참 → 중간 정리. u3는 지금 말했으니 미참여 아님
     assert r.state.last_actions[-1].template == "midpoint" and r.action.type == "message" and r.action.targets == []
     assert r.state.stage == "정리 중"
+    assert r.action.title == "지금까지의 의견을 정리했어요." and [x.tag for x in r.action.lines] == ["일치", "불일치", "신규"]
+    assert r.action.text.startswith(r.action.title)  # 카드를 못 그릴 때 쓸 글
     assert {p.member_id: p.message_count for p in r.state.participation} == {"u1": 2, "u2": 2, "u3": 1}
 
 
@@ -129,7 +131,7 @@ def test_question_target_name_becomes_member_id(llm):
 
 
 def test_state_round_trip(llm):
-    """첫 메시지는 state 없이, 다음 메시지는 직전 응답 state를 그대로 넣음 → 이어서 계산, 같은 멘트 반복 없음."""
+    """첫 메시지는 state 없이, 다음 메시지는 직전 응답 state를 그대로 넣음 → 이어서 계산."""
     llm.queue("reaction", {"reaction": "내용 있음", "reply_to": None, "reply_confidence": 0},
               {"reaction": "동의", "reply_to": "msg_1", "reply_confidence": 0.9})
     llm.queue("structure", {"points": [OPINION_ANSWER]})
@@ -137,13 +139,13 @@ def test_state_round_trip(llm):
     first = {**SCOPE, "agenda_title": "MVP 범위 줄이기", "members": MEMBERS,
              "message": msg("msg_1", "u1", "MVP 범위 줄이는 게 맞아요")}
     r1 = asyncio.run(full(llm).process(ProcessRequest(**first)))
-    assert r1.state.last_actions[-1].template == "start"
+    assert r1.action.type == "none" and r1.state.stage == "의견 수집"
     second = {**first, "message": msg("msg_2", "u2", "저도요", at="2026-11-24T21:30:00+09:00"),
               "recent_messages": [first["message"]],
               "state": r1.state.model_dump(mode="json")}
     r2 = asyncio.run(full(llm).process(ProcessRequest(**second)))
     assert len(r2.board.common[0].people) == 2  # 앞 메시지의 포인트에 동의가 붙음
-    assert r2.action.type == "none" and len(r2.state.last_actions) == 1  # 안건 시작 멘트는 다시 안 함
+    assert r2.action.type == "none" and r2.state.last_actions == []
 
 
 OPINION_ANSWER = {"text": "MVP 범위 줄이기", "type": "의견", "stance": "찬성", "reason": None, "target": "MVP 범위",
@@ -194,20 +196,24 @@ def test_summary_without_state_is_skipped(client, llm):
 
 
 def test_vote_and_buttons_format():
-    """투표는 status로 받고, 버튼은 label(화면)과 action(백엔드 분기)으로 나감."""
-    from app.schemas.facilitate import FacilitateResult
+    """투표는 status로 받고, 버튼은 label(화면)과 action(백엔드 분기)으로, 투표 질문과 선택지는 vote로 나감."""
+    from app.schemas.facilitate import Button, FacilitateResult, VoteDraft
     from app.services.writer import Writer
 
     class Fixed:
         def decide(self, **kw):
             assert kw["open_vote"] is True  # vote.status open → 진행 규칙에는 열린 투표 있음
             assert kw["vote_closed"] is False  # 마감은 closed일 때만
-            return FacilitateResult(type="message", template="end", text="마무리할까요?", buttons=["종료", "투표 열기"])
+            return FacilitateResult(
+                type="vote_suggest", template="vote", title="투표로 결론을 정해 보세요.",
+                buttons=[Button(label="투표 만들기", action="open_vote")],
+                vote=VoteDraft(question="점심 메뉴", options=["피자", "치킨"]))
 
     req = ProcessRequest(**{**SCOPE, "agenda_title": "범위", "members": MEMBERS, "message": msg("msg_1", "u1", "ㅋㅋ"),
                             "vote": {"status": "open"}})
     r = asyncio.run(Processor(Writer(FakeLLM(), fallback=None), facilitator=Fixed()).process(req))
-    assert [(b.label, b.action) for b in r.action.buttons] == [("종료", "end"), ("투표 열기", "open_vote")]
+    assert [(b.label, b.action) for b in r.action.buttons] == [("투표 만들기", "open_vote")]
+    assert r.action.vote.model_dump() == {"question": "점심 메뉴", "options": ["피자", "치킨"]}
     assert r.state.last_actions[-1].message_id == "msg_1"  # 멘트를 한 메시지 (메시지 수 간격 계산용)
 
 

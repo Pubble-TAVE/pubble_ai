@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from app.schemas.board import BoardResponse, ClusterIn, PointIn, ReactionIn
 from app.schemas.common import AssignedTodo, Member, Message, Scope
-from app.schemas.facilitate import ActionType, LastAction, Participation, Stage
+from app.schemas.facilitate import ActionType, Card, LastAction, Participation, Stage
 from app.schemas.write import AgendaForm, ConclusionDraft, Point
 
 StepStatus = Literal["ok", "skipped", "failed", "not_ready"]
@@ -61,15 +61,11 @@ class NewPoint(Point):
     speaker: str = Field(description="말한 사람 member_id")
 
 
-class Button(BaseModel):
-    label: str = Field(description="화면에 보일 글자")
-    action: str = Field(description="백엔드가 분기할 값: open_vote(투표 만들기), end([종료]와 같음)")
+class Action(Card):
+    """채팅에 올릴 Pubble 카드. type이 none이면 올릴 것이 없다."""
 
-
-class Action(BaseModel):
-    type: ActionType = Field("none", description="모르는 type이 와도 text가 있으면 채팅에 올리면 됨")
-    text: str | None = Field(None, description="채팅방에 Pubble 메시지로 올릴 멘트")
-    buttons: list[Button] = Field(default_factory=list)
+    type: ActionType = Field("none", description="모르는 type이 와도 title이 있으면 카드로 올리면 됨")
+    text: str | None = Field(None, description="카드를 글로 이어 붙인 것 (카드를 못 그릴 때만 사용)")
     targets: list[str] = Field(default_factory=list, description="지목한 팀원 member_id")
 
 
