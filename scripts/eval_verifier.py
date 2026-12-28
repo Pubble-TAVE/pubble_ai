@@ -32,7 +32,7 @@ KINDS = ("정답", "가짜 (같은 대화)", "가짜 (다른 대화)")
 
 def load(folder: Path, limit: int | None) -> list[dict]:
     out = []
-    for f in sorted(folder.glob("dlg_*.json")):
+    for f in sorted(folder.glob("*dlg_*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))
         if d.get("problems") or not d.get("dialog", {}).get("messages") or not d.get("labels"):
             continue
