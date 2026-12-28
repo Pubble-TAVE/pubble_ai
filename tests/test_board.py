@@ -528,3 +528,21 @@ def test_old_saved_board_without_card_values_still_loads():
     old = {"id": "c1", "text": "요약 빼기", "evidence": ["msg_1"]}
     board = BoardResponse.model_validate({"common": [old], "split": [], "new": [], "need_check": [], "todos": []})
     assert board.common[0].title is None
+
+
+def test_proposer_giving_in_is_not_split():
+    """제안한 사람도 반대에 동의하면 찬성 0명 → 불일치가 아니라 "안 반대"로 일치."""
+    points = [point("msg_1-1", "메일로 공유", "수아", type="제안"),
+              point("msg_2-1", "메일로 공유", "다은", stance="반대", reason="반응 먼저 보기")]
+    clusters = [cluster("c1", ("msg_1-1", "같음"), ("msg_2-1", "반대"))]
+    assert len(compute_board(points, clusters, []).split) == 1  # 물러나기 전에는 불일치
+    board = compute_board(points, clusters, [reaction("msg_3", "수아", reply_to="msg_2")])
+    assert board.split == [] and names(board.common[0].people) == ["다은", "수아"]
+    assert board.common[0].text == "메일로 공유 반대" and board.common[0].quote_id == "msg_2"
+
+
+def test_proposer_withdrawing_alone_is_new():
+    points = [point("msg_1-1", "3시로 고정", "지민", type="제안"), point("msg_2-1", "3시로 고정", "지민", stance="반대")]
+    clusters = [cluster("c1", ("msg_1-1", "같음"), ("msg_2-1", "반대"))]
+    board = compute_board(points, clusters, [])
+    assert board.split == [] and board.new[0].text == "3시로 고정 반대"

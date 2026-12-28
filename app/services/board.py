@@ -223,7 +223,7 @@ def compute_board(
     """현황판 5칸을 계산한다.
 
     공통: 묶음 안 사람이 2명 이상이고 반대가 없음
-    갈림: 반대가 1명이라도 있음 (입장 반대, 반응 반대, 관계 반대 모두. 같은 사람은 1명)
+    갈림: 찬성과 반대가 모두 1명 이상 있음 (입장 반대, 반응 반대, 관계 반대 모두. 같은 사람은 1명)
     새로움: 1명만 말했고 반응이 없음
     확인 필요: 답이 없는 질문과 요청
     할 일: 할 일 포인트와, 수락된 요청
@@ -374,9 +374,15 @@ def compute_board(
         sup, opp = group.supporters, group.opponents
         if not sup and not opp:
             continue
+        # 제안한 사람까지 마음을 바꿔 찬성이 0명이 되면 갈린 게 아니라 모두 반대다 → 반대 쪽을 기준으로 뒤집는다 (12-28)
+        flipped = not sup
+        if flipped:
+            sup, opp = opp, {}
+        side = -1 if flipped else 1
         rep_text = group.rep.text if group.rep else ""
-        # 대표가 반대 입장이면 글에 "반대"를 붙인다. 안 붙이면 둘 다 피자 반대인데 "[일치] 피자"로 읽힘 (12-17)
-        if group.rep and group.rep.stance == "반대" and rep_text and not rep_text.endswith("반대"):
+        # 이 항목이 "안에 반대"이면 글에 "반대"를 붙인다. 안 붙이면 둘 다 피자 반대인데 "[일치] 피자"로 읽힘 (12-17)
+        against = group.rep is not None and (group.rep.stance == "반대") != flipped
+        if against and rep_text and not rep_text.endswith("반대"):
             rep_text += " 반대"
         topic = group.rep.target if group.rep and group.rep.target not in by_id else None
         title = (topic or "").strip() or rep_text
@@ -389,8 +395,8 @@ def compute_board(
             title=title,
             summary=rep_text if rep_text != title else None,
             point_type=group.rep.type if group.rep else None,
-            quote_id=quote_of(group, sup, 1),
-            opponent_quote_id=quote_of(group, opp, -1),
+            quote_id=quote_of(group, sup, side),
+            opponent_quote_id=quote_of(group, opp, -side),
         )
         if opp:
             board.split.append(item)
