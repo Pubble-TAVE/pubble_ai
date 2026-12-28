@@ -136,7 +136,7 @@ class Processor:
         st = req.state or State()
         return await self.writer.summary(SummaryRequest(
             project_id=req.project_id, chat_room_id=req.chat_room_id, agenda_id=req.agenda_id,
-            agenda_title=req.agenda_title, members=req.members, board=board_of(st)))
+            agenda_title=req.agenda_title, members=req.members, board=board_of(st), messages=st.messages))
 
     async def conclusion(self, req: ConclusionIn):
         st = req.state or State()
@@ -144,7 +144,8 @@ class Processor:
             project_id=req.project_id, chat_room_id=req.chat_room_id, agenda_id=req.agenda_id,
             agenda_title=req.agenda_title, members=req.members, board=board_of(st),
             evidence_messages=st.messages, base_date=_last_date(st.messages), existing_todos=req.existing_todos,
-            vote_result=req.vote.result if req.vote.status == "closed" else None))
+            vote_result=req.vote.result if req.vote.status == "closed" else None,
+            previous_draft=req.previous_draft, revision_request=req.revision_request))
 
 
 _EMPTY_BOARD = BoardResponse(common=[], split=[], new=[], need_check=[], todos=[])

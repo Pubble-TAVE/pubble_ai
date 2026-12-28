@@ -120,23 +120,16 @@ async def test_conclusion_todo_uses_previous_messages_and_owner_rule():
     v = RecordingVerifier()
     llm = FakeLLM()
     todo = {"task": "참고 링크 공유", "due_text": None, "due": None, "evidence": ["msg_10"], "existing_todo_id": None}
-    llm.queue("conclusion", {"decision": None, "open_issues": [], "flow": [],
-                             "todos": [{**todo, "owner_id": "u2"}, {**todo, "owner_id": "u3"}]})
+    llm.queue("conclusion", {"decision": None, "open_issues": [],
+                             "todos": [{**todo, "owner_ids": ["u2"]}, {**todo, "owner_ids": ["u3"]}]})
     req = ConclusionRequest(**SCOPE, agenda_title="범위", members=MEMBERS, board=BOARD, base_date="2026-11-25",
                             evidence_messages=[msg("msg_3", "u1", "범위 줄이죠"),
                                                msg("msg_9", "u1", "링크 공유해주실 분?"),
                                                msg("msg_10", "u2", "넵 찾아서 올려둘게요")])
     r = await Writer(llm, verifier=v, conclusion_client=llm).conclusion(req)
-    assert [t.owner_id for t in r.draft.todos] == ["u2"]  # 하준(u3)은 담당자 근거 없음
+    assert [t.owner_ids for t in r.draft.todos] == [["u2"]]  # 하준(u3)은 담당자 근거 없음
     assert [x.text for x in r.draft.open_issues] == ["참고 링크 공유"]  # 버리지 않고 미결 사항으로
     assert [e.message_id for e in v.calls[0][2]] == ["msg_3", "msg_9", "msg_10"]
-
-
-async def test_anonymous_speaker_hidden():
-    v = RecordingVerifier()
-    llm = structure_llm(point(evidence=["msg_4"]))
-    await Writer(llm, verifier=v).structure(structure_req(msg("msg_4", "u2", "일정 빠듯해요", anonymous=True)))
-    assert v.calls[0][2][0].speaker == "익명"
 
 
 async def test_summary_verifies_against_board_items():

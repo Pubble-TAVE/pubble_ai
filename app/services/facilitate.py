@@ -127,7 +127,7 @@ class Facilitator:
                 break
 
         # 선택지 2개 이상 + 한동안 새 선택지 없음 → 투표 제안 (안건마다 한 번, 열린 투표가 없을 때)
-        options = _options(board, points, clusters)
+        options = _options(board, points, clusters, self.s)
         last_option = _last_order([p.id for p in points if p.type == "제안"])
         if (len(options) >= 2 and not open_vote and not said("vote")
                 and now_order - last_option >= self.s.option_wait):
@@ -161,13 +161,62 @@ def _silent_members(members: list[Member], participation: list[Participation]) -
     return [m for m in members if m.id not in spoke]
 
 
-def _options(board: BoardResponse, points: list[PointIn], clusters: list[ClusterIn]) -> list[ItemOut]:
-    """선택지 = 제안 포인트가 들어 있는 현황판 항목 (일치, 불일치, 신규)."""
-    proposals = {p.id for p in points if p.type == "제안"}
-    in_cluster = {c.id: {cp.id for cp in c.points} for c in clusters}
-    out = []
+def _options(board: BoardResponse, points: list[PointIn], clusters: list[ClusterIn],
+             s: FacilitateSettings = facilitate_settings) -> list[ItemOut]:
+    """투표 선택지 = 제안 포인트가 들어 있는 현황판 항목 (일치, 불일치, 신규) 중 같은 대상끼리.
+
+    한 안건 안에서도 성격이 다른 제안이 섞이므로 ("벌금 도입"과 "안건 사전 배포") 제안의 대상(target)이
+    비슷한 항목끼리 묶고, 가장 큰 묶음만 쓴다 (두 개 이상 모인 무리가 없으면 전체). 많으면 인원이 많은 순으로 vote_max_options개까지.
+    """
+    by_id = {p.id: p for p in points}
+    in_cluster = {c.id: [cp.id for cp in c.points] for c in clusters}
+    items, targets = [], []
     for item in [*board.common, *board.split, *board.new]:
-        ids = in_cluster.get(item.id) or {item.id.removeprefix("solo:")}
-        if ids & proposals:
-            out.append(item)
-    return out
+        ids = in_cluster.get(item.id) or [item.id.removeprefix("solo:")]
+        props = [by_id[i] for i in ids if i in by_id and by_id[i].type == "제안"]
+        if props:
+            items.append(item)
+            targets.append([_norm(p.target) for p in props if _norm(p.target)])
+    if not items:
+        return []
+    # 대상이 비슷한 항목끼리 이어서 무리를 만든다
+    group = list(range(len(items)))
+
+    def find(k: int) -> int:
+        while group[k] != k:
+            group[k] = group[group[k]]
+            k = group[k]
+        return k
+
+    for a in range(len(items)):
+        for b in range(a + 1, len(items)):
+            # 대상이 없는 제안끼리는 한 무리 (구분할 근거가 없음)
+            if (not targets[a] and not targets[b]) or any(
+                    _similar(x, y, s.target_similarity) for x in targets[a] for y in targets[b]):
+                group[find(a)] = find(b)
+    teams: dict[int, list[int]] = {}
+    for k in range(len(items)):
+        teams.setdefault(find(k), []).append(k)
+
+    def people(k: int) -> int:
+        return len(items[k].people) + len(items[k].opponents)
+
+    best = max(teams.values(), key=lambda t: (len(t), sum(people(k) for k in t)))
+    if len(best) < 2:
+        # 대상이 다 제각각이면 (주제 후보처럼 안 이름이 곧 대상) 나눌 근거가 없으므로 전체에서 고른다
+        best = list(range(len(items)))
+    keep = sorted(best, key=lambda k: -people(k))[: s.vote_max_options]
+    return [items[k] for k in sorted(keep)]
+
+
+def _norm(text: Optional[str]) -> str:
+    return re.sub(r"\s+", "", text or "")
+
+
+def _similar(a: str, b: str, threshold: float) -> bool:
+    """대상 두 개가 같은 대상인지: 한쪽이 다른 쪽을 포함하거나, 글자 두 개씩 겹치는 비율이 threshold 이상."""
+    if a in b or b in a:
+        return True
+    pa = {a[i:i + 2] for i in range(len(a) - 1)} or {a}
+    pb = {b[i:i + 2] for i in range(len(b) - 1)} or {b}
+    return len(pa & pb) / len(pa | pb) >= threshold

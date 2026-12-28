@@ -1,7 +1,8 @@
 """진행 규칙 테스트. 표의 상황마다 하나 이상. 모델 호출 없음."""
 from datetime import datetime, timedelta
 
-from app.schemas.board import BoardRequest, BoardResponse
+from app.config import facilitate_settings
+from app.schemas.board import BoardRequest, BoardResponse, ClusterIn, ClusterPointIn, PointIn
 from app.schemas.common import Member, Message
 from app.schemas.facilitate import LastAction, Participation
 from app.services.board import compute_board
@@ -155,3 +156,35 @@ def test_cooldown_after_recent_action():
                              clusters=[], stage="정리 중", open_vote=False,
                              participation=[Participation(member_id="u1", message_count=1)], last_actions=recent)
     assert (r.type, r.stage) == ("none", "정리 중")
+
+
+def test_vote_options_only_same_target():
+    """성격이 다른 제안은 한 투표에 섞지 않는다 (대상이 비슷한 것끼리만, 가장 큰 무리)."""
+    from app.services.facilitate import _options
+
+    pts = [PointIn(id="msg_1-1", text="회의 시간 오후 1시 고정", type="제안", stance="찬성", target="회의 시간", evidence=["msg_1"], speaker="u1"),
+           PointIn(id="msg_2-1", text="오후 3시로 고정", type="제안", stance="찬성", target="회의 시간대", evidence=["msg_2"], speaker="u2"),
+           PointIn(id="msg_3-1", text="불참 시 벌금 5천원", type="제안", stance="찬성", target="불참 벌금", evidence=["msg_3"], speaker="u3")]
+    board = _board(pts, [], [])
+    assert [i.text for i in _options(board, pts, [])] == ["회의 시간 오후 1시 고정", "오후 3시로 고정"]
+
+
+def test_vote_options_capped_by_people():
+    """선택지가 많으면 인원이 많은 순으로 vote_max_options개까지 (순서는 현황판 순서)."""
+    from dataclasses import replace
+
+    from app.services.facilitate import _options
+
+    pts = [PointIn(id=f"msg_{k}-1", text=f"{k}안", type="제안", stance="찬성", target="장소", evidence=[f"msg_{k}"], speaker=f"u{k}")
+           for k in range(1, 5)]
+    pts.append(PointIn(id="msg_5-1", text="2안", type="의견", stance="찬성", target="장소", evidence=["msg_5"], speaker="u5"))
+    cl = [ClusterIn(id="c1", points=[ClusterPointIn(id="msg_2-1", relation="같음"), ClusterPointIn(id="msg_5-1", relation="같음")])]
+    board = _board(pts, cl, [])
+    got = _options(board, pts, cl, replace(facilitate_settings, vote_max_options=2))
+    assert len(got) == 2 and got[0].text == "2안"
+
+
+def _board(points, clusters, reactions):
+    req = BoardRequest(points=points, clusters=clusters, reactions=reactions)
+    return BoardResponse.from_domain(compute_board(*req.to_domain()))
+

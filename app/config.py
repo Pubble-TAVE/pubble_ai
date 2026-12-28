@@ -78,6 +78,9 @@ class FacilitateSettings:
     # 바로 전 멘트 뒤로 메시지가 이만큼 오기 전에는 말하지 않음.
     # 단톡방은 메시지 사이가 몇십 분씩 벌어져서 시간(cooldown_minutes)만으로는 멘트가 연달아 나옴
     action_gap_messages: int = 5
+    # 투표 선택지: 같은 대상(target)의 제안끼리만 묶고 최대 이만큼 (12-17: 시험지에서 한 투표에 성격이 다른 안이 최대 17개 섞임)
+    vote_max_options: int = 5
+    target_similarity: float = 0.4  # 대상 글자 두 개씩 겹치는 비율이 이 이상이면 같은 대상 ("발표 툴" = "발표 자료 툴")
 
 
 facilitate_settings = FacilitateSettings()
