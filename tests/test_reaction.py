@@ -123,3 +123,16 @@ def test_guide_has_summary_and_greeting_rule():
     assert "결정을 알리는 정리글" in GUIDE
     assert "결정을 물으며 끝나면 동의" in GUIDE
     assert "인사만 한 말" in GUIDE
+
+
+def test_guide_has_oppose_reason_rule():
+    """판정이나 거절만 하면 반대, 왜 안 되는지가 있으면 내용 있음. 최종 데이터 라벨 기준과 같게."""
+    assert "판정만 하는 말도 반대" in GUIDE
+    assert "거절하기만 하는 말도 반대" in GUIDE
+    assert "짧아도 왜 안 되는지가 있음 → 내용 있음" in GUIDE
+
+
+def test_guide_has_complaint_and_undecided_rule():
+    """거절 없는 투덜댐과 입장을 못 정했다는 말은 잡담."""
+    assert "거절 없이 투덜대기만 하는 말" in GUIDE
+    assert "아직 입장을 못 정했다는 말" in GUIDE
