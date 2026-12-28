@@ -88,6 +88,12 @@ class Item:
     owner: Optional[str] = None
     due: Optional[str] = None
     evidence: list[str] = field(default_factory=list)
+    # 화면의 현황판 카드용 (피그마 기준). 새 LLM 없이 대표 포인트에서 채운다.
+    title: Optional[str] = None  # 대상 이름. 대상이 없거나 확인 필요, 할 일 칸이면 text와 같음
+    summary: Optional[str] = None  # 대표 포인트 문장. title과 같으면 비움 (카드에 같은 글이 두 번 나오지 않게)
+    point_type: Optional[str] = None  # 대표 포인트의 유형 ("OO 제안" 표시용)
+    quote_id: Optional[str] = None  # 대표 발언 메시지 ID
+    opponent_quote_id: Optional[str] = None  # 불일치 칸에서 반대편 대표 발언 메시지 ID
 
 
 @dataclass(frozen=True)
@@ -353,6 +359,16 @@ def compute_board(
                         seen.append(e)
         return seen
 
+    def quote_of(group: _Group, side: dict[str, _Contribution], sign: int) -> Optional[str]:
+        """한쪽의 대표 발언 메시지. 대표 포인트 → 입장과 이유를 말한 포인트 → 먼저 말한 포인트 순서.
+        포인트 없이 반응("ㄴㄴ")만 있으면 그 반응 메시지."""
+        said = [p for p in points if point_group.get(p.id) == (group.id, sign) and p.speaker in side]
+        if said:
+            best = min(said, key=lambda p: (p is not group.rep, p.stance not in RESPONSE_STANCES, not p.reason,
+                                            _order_of([message_id_of(p)])))
+            return message_id_of(best)
+        return next((c.evidence[0] for c in side.values() if c.evidence), None)
+
     # 5. 묶음을 칸에 배치
     for group in groups.values():
         sup, opp = group.supporters, group.opponents
@@ -362,12 +378,19 @@ def compute_board(
         # 대표가 반대 입장이면 글에 "반대"를 붙인다. 안 붙이면 둘 다 피자 반대인데 "[일치] 피자"로 읽힘 (12-17)
         if group.rep and group.rep.stance == "반대" and rep_text and not rep_text.endswith("반대"):
             rep_text += " 반대"
+        topic = group.rep.target if group.rep and group.rep.target not in by_id else None
+        title = (topic or "").strip() or rep_text
         item = Item(
             id=group.id,
             text=rep_text,
             people=[person(c) for c in sup.values()],
             opponents=[person(c) for c in opp.values()],
             evidence=list(dict.fromkeys([*evidence_of(sup, opp), *group.mentions])),
+            title=title,
+            summary=rep_text if rep_text != title else None,
+            point_type=group.rep.type if group.rep else None,
+            quote_id=quote_of(group, sup, 1),
+            opponent_quote_id=quote_of(group, opp, -1),
         )
         if opp:
             board.split.append(item)
@@ -387,6 +410,7 @@ def compute_board(
                     owner=p.owner or name_of(p.speaker, p.anonymous),
                     due=p.due,
                     evidence=list(p.evidence),
+                    title=p.text, point_type=p.type, quote_id=message_id_of(p),
                 )
             )
         elif p.type in ASK_TYPES:
@@ -403,6 +427,7 @@ def compute_board(
                             owner=owner,
                             due=p.due,
                             evidence=[*p.evidence, r.id],
+                            title=p.text, point_type=p.type, quote_id=message_id_of(p),
                         )
                     )
             elif not answers.get(p.id):
@@ -413,6 +438,7 @@ def compute_board(
                         people=[Person(name_of(p.speaker, p.anonymous), p.reason, list(p.evidence))],
                         target=p.target if p.target not in by_id else None,
                         evidence=list(p.evidence),
+                        title=p.text, point_type=p.type, quote_id=message_id_of(p),
                     )
                 )
 

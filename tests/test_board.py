@@ -461,3 +461,70 @@ def test_only_opponents_voiced_two_people_is_common():
     cl = [Cluster("c1", (ClusterPoint("msg_1-1", "같음"), ClusterPoint("msg_2-1", "반대"), ClusterPoint("msg_3-1", "반대")))]
     board = compute_board(points, cl, [])
     assert not board.split and board.common[0].text == "피자 반대" and [p.name for p in board.common[0].people] == ["지현", "도윤"]
+
+
+# ---------------------------------------------------------------- 현황판 카드용 값 (title, summary, point_type, quote_id)
+
+def card(item):
+    return item.title, item.summary, item.point_type, item.quote_id, item.opponent_quote_id
+
+
+def test_card_title_is_target_and_summary_is_text():
+    board = compute_board([point("msg_1-1", "3시로 고정", "지민", type="제안", target="회의 시간")], [], [])
+    assert card(board.new[0]) == ("회의 시간", "3시로 고정", "제안", "msg_1", None)
+
+
+def test_card_without_target_uses_text_once():
+    board = compute_board([point("msg_1-1", "3시로 고정", "지민", type="제안")], [], [])
+    assert card(board.new[0])[:2] == ("3시로 고정", None)  # 같은 글이 제목과 설명에 두 번 나오지 않음
+
+
+def test_card_target_point_id_is_not_a_title():
+    # 답할 묶음이 없는 응답 포인트의 target은 포인트 ID라 제목으로 쓰지 않음
+    ask = point("msg_1-1", "언제 하나", "지민", type="질문", stance="없음")
+    reply = point("msg_2-1", "3시가 좋음", "서연", target="msg_1-1")
+    board = compute_board([ask, reply], [], [])
+    assert board.new[0].title == "3시가 좋음"
+
+
+def test_card_question_title_is_the_question():
+    ask = point("msg_1-1", "시안은 언제 나오나", "지민", type="질문", stance="없음", target="서연")
+    item = compute_board([ask], [], []).need_check[0]
+    assert card(item) == ("시안은 언제 나오나", None, "질문", "msg_1", None) and item.target == "서연"
+
+
+def test_card_quotes_both_sides_of_split():
+    points = [point("msg_1-1", "요약 빼기", "지민", type="제안", target="요약 기능"),
+              point("msg_2-1", "요약 빼기", "서연", stance="반대"),
+              point("msg_3-1", "요약 빼기", "하준", stance="반대", reason="제일 많이 씀")]
+    clusters = [cluster("c1", ("msg_1-1", "같음"), ("msg_2-1", "반대"), ("msg_3-1", "반대"))]
+    item = compute_board(points, clusters, []).split[0]
+    assert (item.quote_id, item.opponent_quote_id) == ("msg_1", "msg_3")  # 이유를 말한 쪽이 대표
+
+
+def test_card_quotes_reaction_when_opponent_only_reacted():
+    points = [point("msg_1-1", "요약 빼기", "지민", type="제안")]
+    item = compute_board(points, [], [reaction("msg_2", "서연", "반대", reply_to="msg_1")]).split[0]
+    assert (item.quote_id, item.opponent_quote_id) == ("msg_1", "msg_2")
+
+
+def test_card_does_not_quote_someone_who_changed_sides():
+    # 지민이 나중에 반대로 바꿈 → 찬성 쪽 대표 발언은 남아 있는 서연 것
+    points = [point("msg_1-1", "요약 빼기", "지민", type="제안"), point("msg_2-1", "요약 빼기", "서연"),
+              point("msg_3-1", "요약 빼기", "지민", stance="반대", reason="다시 보니 필요함")]
+    clusters = [cluster("c1", ("msg_1-1", "같음"), ("msg_2-1", "같음"), ("msg_3-1", "반대"))]
+    item = compute_board(points, clusters, []).split[0]
+    assert (item.quote_id, item.opponent_quote_id) == ("msg_2", "msg_3")
+
+
+def test_card_values_are_in_response():
+    board = compute_board([point("msg_1-1", "3시로 고정", "지민", type="제안", target="회의 시간")], [], [])
+    dumped = BoardResponse.from_domain(board).model_dump()["new"][0]
+    assert {k: dumped[k] for k in ("title", "summary", "point_type", "quote_id", "opponent_quote_id")} == {
+        "title": "회의 시간", "summary": "3시로 고정", "point_type": "제안", "quote_id": "msg_1", "opponent_quote_id": None}
+
+
+def test_old_saved_board_without_card_values_still_loads():
+    old = {"id": "c1", "text": "요약 빼기", "evidence": ["msg_1"]}
+    board = BoardResponse.model_validate({"common": [old], "split": [], "new": [], "need_check": [], "todos": []})
+    assert board.common[0].title is None

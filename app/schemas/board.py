@@ -112,6 +112,12 @@ class ItemOut(BaseModel):
     owner: Optional[str] = None  # 할 일 칸의 담당자
     due: Optional[str] = None
     evidence: list[str]
+    # 현황판 카드용. 모두 규칙으로 채운다 (예전에 저장한 현황판에는 없으므로 null 허용)
+    title: Optional[str] = Field(None, description="카드 제목: 대상 이름. 대상이 없거나 확인 필요 칸이면 문장 그대로")
+    summary: Optional[str] = Field(None, description="카드 설명: 대표 포인트 문장. title과 같으면 null")
+    point_type: Optional[PointType] = Field(None, description="대표 포인트의 유형 (신규 칸의 'OO 제안' 표시용)")
+    quote_id: Optional[str] = Field(None, description="대표 발언 메시지 ID (불일치 칸이면 people 쪽)")
+    opponent_quote_id: Optional[str] = Field(None, description="불일치 칸에서 opponents 쪽 대표 발언 메시지 ID")
 
 
 class BoardResponse(BaseModel):
@@ -134,6 +140,11 @@ class BoardResponse(BaseModel):
                 owner=i.owner,
                 due=i.due,
                 evidence=i.evidence,
+                title=i.title,
+                summary=i.summary,
+                point_type=i.point_type,
+                quote_id=i.quote_id,
+                opponent_quote_id=i.opponent_quote_id,
             )
 
         return cls(
