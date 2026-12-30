@@ -109,16 +109,16 @@ def run_local(dialogs: list[dict], label_dir: str, target_dir: str | None = None
     입력 모양은 학습 때와 같게 reaction_data의 함수로 만든다.
     """
     import torch
-    from transformers import AutoModelForSequenceClassification, AutoTokenizer
+    from transformers import AutoModelForSequenceClassification
 
     from scripts.reaction_data import label_examples, line
-    from scripts.train_reaction import pick_device
+    from scripts.train_reaction import load_tokenizer, pick_device
     from scripts.train_target import first
 
     device = pick_device()
 
     def load(path):
-        tok = AutoTokenizer.from_pretrained(path)
+        tok = load_tokenizer(path)
         return tok, AutoModelForSequenceClassification.from_pretrained(path).to(device).eval()
 
     def run(tok, model, firsts, seconds, max_len):

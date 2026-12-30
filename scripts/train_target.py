@@ -19,9 +19,9 @@ from pathlib import Path
 
 import torch
 from torch.utils.data import DataLoader
-from transformers import AutoModelForSequenceClassification, AutoTokenizer, get_linear_schedule_with_warmup
+from transformers import AutoModelForSequenceClassification, get_linear_schedule_with_warmup
 
-from scripts.train_reaction import DEFAULT_MODEL, pick_device, read_jsonl
+from scripts.train_reaction import DEFAULT_MODEL, load_tokenizer, pick_device, read_jsonl
 
 
 def speaker(line: str) -> str:
@@ -105,7 +105,7 @@ def main():
     rule = rule_accuracy(val)
     print(f"규칙 기준선 (바로 앞 다른 사람 메시지) val 대상 정확도: {rule}")
 
-    tok = AutoTokenizer.from_pretrained(a.model)
+    tok = load_tokenizer(a.model)
     model = AutoModelForSequenceClassification.from_pretrained(
         a.model, num_labels=2, id2label={0: "대상 아님", 1: "대상"}, label2id={"대상 아님": 0, "대상": 1},
     ).to(device)

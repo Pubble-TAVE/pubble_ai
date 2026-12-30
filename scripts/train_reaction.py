@@ -19,7 +19,7 @@ from pathlib import Path
 
 import torch
 from torch.utils.data import DataLoader
-from transformers import AutoModelForSequenceClassification, AutoTokenizer, get_linear_schedule_with_warmup
+from transformers import AutoConfig, AutoModelForSequenceClassification, AutoTokenizer, get_linear_schedule_with_warmup
 
 from scripts.eval_reaction import LABELS
 
@@ -36,6 +36,15 @@ def pick_device() -> torch.device:
     if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
         return torch.device("mps")
     return torch.device("cpu")
+
+
+def load_tokenizer(name: str):
+    """문장 쌍 번호(token_type_ids)를 한 종류만 아는 모델(klue/roberta 등)이면 그 값을 빼고 준다.
+    그대로 넣으면 번호 1이 모델의 범위를 벗어나 오류가 나거나 엉뚱한 값을 읽는다."""
+    tok = AutoTokenizer.from_pretrained(name)
+    if getattr(AutoConfig.from_pretrained(name), "type_vocab_size", 0) < 2:
+        tok.model_input_names = [x for x in tok.model_input_names if x != "token_type_ids"]
+    return tok
 
 
 def make_loader(rows, tok, max_len, batch, shuffle):
@@ -91,7 +100,7 @@ def main():
     device = pick_device()
     print(f"train {len(train)}개, val {len(val)}개, 모델 {a.model}, 장치 {device}")
 
-    tok = AutoTokenizer.from_pretrained(a.model)
+    tok = load_tokenizer(a.model)
     model = AutoModelForSequenceClassification.from_pretrained(
         a.model, num_labels=len(LABELS), id2label=dict(enumerate(LABELS)), label2id={k: i for i, k in enumerate(LABELS)},
     ).to(device)
