@@ -136,3 +136,10 @@ def test_guide_has_complaint_and_undecided_rule():
     """거절 없는 투덜댐과 입장을 못 정했다는 말은 잡담."""
     assert "거절 없이 투덜대기만 하는 말" in GUIDE
     assert "아직 입장을 못 정했다는 말" in GUIDE
+
+
+def test_guide_has_joining_opposition_rule():
+    """남의 반대에 맞장구: 이유 있는 반대면 그 메시지에 동의, 거절만 한 말이면 원래 제안에 반대.
+    거절만 한 말은 포인트가 없어서 거기에 동의를 달면 현황판에서 안 세짐."""
+    assert "그 메시지에 동의" in GUIDE
+    assert "원래 제안에 반대 (reply_to도 원래 제안)" in GUIDE
