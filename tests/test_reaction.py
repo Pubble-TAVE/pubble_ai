@@ -116,3 +116,30 @@ def test_guide_has_addon_rule():
     """동의, 반대에 말이 덧붙으면 새 이유나 새 안이 있을 때만 내용 있음. 데이터 기준 v2와 같게."""
     assert "새 이유나 새 안이 있으면 내용 있음" in GUIDE
     assert "맞아요 조절이 필요해 보여요" in GUIDE
+
+
+def test_guide_has_summary_and_greeting_rule():
+    """결정을 알리는 정리글에 단 "넵"은 확인, 결정을 묻는 정리글이면 동의, 인사만 하면 잡담."""
+    assert "결정을 알리는 정리글" in GUIDE
+    assert "결정을 물으며 끝나면 동의" in GUIDE
+    assert "인사만 한 말" in GUIDE
+
+
+def test_guide_has_oppose_reason_rule():
+    """판정이나 거절만 하면 반대, 왜 안 되는지가 있으면 내용 있음. 최종 데이터 라벨 기준과 같게."""
+    assert "판정만 하는 말도 반대" in GUIDE
+    assert "거절하기만 하는 말도 반대" in GUIDE
+    assert "짧아도 왜 안 되는지가 있음 → 내용 있음" in GUIDE
+
+
+def test_guide_has_complaint_and_undecided_rule():
+    """거절 없는 투덜댐과 입장을 못 정했다는 말은 잡담."""
+    assert "거절 없이 투덜대기만 하는 말" in GUIDE
+    assert "아직 입장을 못 정했다는 말" in GUIDE
+
+
+def test_guide_has_joining_opposition_rule():
+    """남의 반대에 맞장구: 이유 있는 반대면 그 메시지에 동의, 거절만 한 말이면 원래 제안에 반대.
+    거절만 한 말은 포인트가 없어서 거기에 동의를 달면 현황판에서 안 세짐."""
+    assert "그 메시지에 동의" in GUIDE
+    assert "원래 제안에 반대 (reply_to도 원래 제안)" in GUIDE
