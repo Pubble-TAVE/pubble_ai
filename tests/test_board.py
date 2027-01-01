@@ -546,3 +546,88 @@ def test_proposer_withdrawing_alone_is_new():
     clusters = [cluster("c1", ("msg_1-1", "같음"), ("msg_2-1", "반대"))]
     board = compute_board(points, clusters, [])
     assert board.split == [] and board.new[0].text == "3시로 고정 반대"
+
+
+# ---------------------------------------------------------------- 시험지 확인에서 나온 문제 (2027-01-02)
+
+def test_agreement_to_message_with_one_offer_and_facts_counts():
+    """"QA 끝났고 10시 배포 어때요?" → "ㅇㅋ". 처음에 반대했던 유진도 마음을 바꾼 것으로 센다."""
+    points = [
+        point("msg_1-1", "10시 배포", "채원", type="제안"),
+        point("msg_1-2", "QA 완료", "채원", type="정보", stance="없음"),
+        point("msg_2-1", "10시 배포", "유진", stance="반대"),
+    ]
+    clusters = [cluster("c1", ("msg_1-1", "같음"), ("msg_2-1", "반대"))]
+    assert ids(compute_board(points, clusters, []).split) == ["c1"]
+    board = compute_board(points, clusters, [reaction("msg_3", "유진", reply_to="msg_1")])
+    assert board.split == []
+    assert names(board.common[0].people) == ["채원", "유진"]
+
+
+def test_agreement_to_message_with_many_offers_counts_for_all():
+    points = [
+        point("msg_1-1", "메인은 A안", "지민", type="제안"),
+        point("msg_1-2", "랜딩은 B안", "지민", type="제안"),
+    ]
+    board = compute_board(points, [], [reaction("msg_2", "민재", reply_to="msg_1")])
+    assert [names(i.people) for i in board.common] == [["지민", "민재"], ["지민", "민재"]]
+
+
+def test_opposition_to_message_with_many_offers_is_excluded():
+    points = [
+        point("msg_1-1", "메인은 A안", "지민", type="제안"),
+        point("msg_1-2", "랜딩은 B안", "지민", type="제안"),
+    ]
+    board = compute_board(points, [], [reaction("msg_2", "민재", kind="반대", reply_to="msg_1")])
+    assert board.split == []
+    assert board.excluded_reactions == [ExcludedReaction("msg_2", "대상 메시지에 포인트 여러 개")]
+
+
+def test_answer_with_stance_is_counted_and_resolves_the_question():
+    """"투표 중이에요, 어느 쪽이세요?" → "B로 갑니다"는 답이면서 B안 찬성이다."""
+    points = [
+        point("msg_1-1", "B안 선택", "하준"),
+        point("msg_2-1", "어느 쪽인지", "시우", type="질문", stance="없음", target="전원"),
+        point("msg_3-1", "B안 선택", "민재", answer_to="msg_2-1"),
+    ]
+    board = compute_board(points, [cluster("c1", ("msg_1-1", "같음"), ("msg_3-1", "같음"))], [])
+    assert names(board.common[0].people) == ["하준", "민재"]
+    assert board.need_check == []
+
+
+def model_choice(last_text="1.7B 선택", last_target="모델 크기"):
+    points = [
+        point("msg_1-1", "4B 선택", "유진", target="모델 크기"),
+        point("msg_2-1", last_text, "서연", type="제안", target=last_target),
+        point("msg_3-1", "4B 선택", "서연", stance="반대", target="모델 크기"),
+    ]
+    return points, [cluster("c1", ("msg_1-1", "같음"), ("msg_3-1", "반대"))]
+
+
+def test_moving_to_the_other_option_settles_the_split():
+    points, clusters = model_choice()
+    assert ids(compute_board(points, clusters, []).split) == ["c1"]
+    board = compute_board(points, clusters, [reaction("msg_4", "유진", reply_to="msg_2")])
+    assert board.split == []
+    assert {i.text: sorted(names(i.people)) for i in board.common} == {
+        "1.7B 선택": ["서연", "유진"], "4B 선택 반대": ["서연", "유진"]}
+
+
+def test_agreeing_to_decide_later_does_not_settle_the_split():
+    points, clusters = model_choice("모델 크기는 다음에 정하기")
+    board = compute_board(points, clusters, [reaction("msg_4", "유진", reply_to="msg_2")])
+    assert ids(board.split) == ["c1"]
+
+
+def test_agreeing_on_another_topic_does_not_settle_the_split():
+    points, clusters = model_choice("금요일 배포", "배포일")
+    board = compute_board(points, clusters, [reaction("msg_4", "유진", reply_to="msg_2")])
+    assert ids(board.split) == ["c1"]
+
+
+def test_split_stays_while_one_supporter_has_not_moved():
+    points, clusters = model_choice()
+    points.append(point("msg_1-9", "4B 선택", "민재", target="모델 크기"))
+    clusters = [cluster("c1", ("msg_1-1", "같음"), ("msg_1-9", "같음"), ("msg_3-1", "반대"))]
+    board = compute_board(points, clusters, [reaction("msg_4", "유진", reply_to="msg_2")])
+    assert ids(board.split) == ["c1"]

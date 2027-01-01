@@ -189,8 +189,8 @@ def _attach_reactions(
 ) -> tuple[dict[str, list[Reaction]], list[ExcludedReaction]]:
     """동의, 반대 반응을 대상 포인트에 붙인다. 못 붙인 반응은 제외 목록에 남긴다.
 
-    대상 메시지에 포인트가 1개일 때만 그 포인트에 붙인다. 여러 개면 어느 포인트인지 모르므로
-    인원수에서 뺀다. 확인 반응은 5칸 판정에 쓰지 않는다 (MVP).
+    대상 메시지에 포인트가 1개면 그 포인트에 붙인다. 여러 개면 _reaction_targets로 고르고,
+    못 고르면 인원수에서 뺀다. 확인 반응은 5칸 판정에 쓰지 않는다 (MVP).
     """
     attached: dict[str, list[Reaction]] = defaultdict(list)
     excluded: list[ExcludedReaction] = []
@@ -205,11 +205,77 @@ def _attach_reactions(
             targets = by_message.get(r.reply_to, [])
             if not targets:
                 excluded.append(ExcludedReaction(r.id, "대상 메시지에 포인트 없음"))
-            elif len(targets) > 1:
+                continue
+            chosen = _reaction_targets(r, targets)
+            if not chosen:
                 excluded.append(ExcludedReaction(r.id, "대상 메시지에 포인트 여러 개"))
-            else:
-                attached[targets[0].id].append(r)
+            for p in chosen:
+                attached[p.id].append(r)
     return attached, excluded
+
+
+def _reaction_targets(reaction: Reaction, points: Sequence[Point]) -> list[Point]:
+    """한 메시지의 포인트 중 반응이 향한 포인트. 모르면 빈 목록 (2027-01-02, 시험지 확인에서 나온 문제).
+
+    여러 개면 글쓴이가 하자고 한 제안만 본다 ("QA 끝났고 10시 배포 어때요?" → "ㅇㅋ"는 10시 배포에 동의).
+    동의는 그 제안 모두에, 반대는 제안이 하나일 때만 붙인다 (여러 개면 무엇을 반대하는지 모름).
+    찬성하는 의견이 제안과 섞여 있으면 어느 쪽에 답한 건지 모르므로 뺀다.
+    """
+    if len(points) == 1:
+        return list(points)
+    backed = [p for p in points if p.type in CLAIM_TYPES and p.stance in ("찬성", "조건부")]
+    offers = [p for p in backed if p.type == "제안"]
+    if len(offers) < len(backed) or (reaction.reaction == "반대" and len(offers) > 1):
+        return []
+    return offers
+
+
+# 결정을 미루는 말 (이런 안에 모두 찬성해도 원래 의견 차이는 그대로다)
+_DEFER = re.compile("투표|논의|고민|보류|미루|나중|다음|다시|생각|회의|미정|미결|정하기|결정하기")
+
+
+def _settle_moved(
+    groups: dict[str, _Group], point_group: dict[str, tuple[str, int]], by_id: dict[str, Point]
+) -> None:
+    """갈린 묶음의 찬성자가 모두 나중에 같은 대상의 다른 안으로 옮겼으면 반대 쪽으로 옮긴다.
+
+    예: 유진은 4B, 서연은 1.7B라고 하다가 유진이 "그럼 1.7B로 하죠" → 4B는 불일치가 아니다.
+    옮겨 간 안은 반대가 없고, 원래 반대하던 사람도 1명 이상 찬성해야 한다.
+    "투표하자", "다음에 정하자"처럼 결정을 미루는 안은 옮겨 간 것으로 보지 않는다 (아직 갈려 있음).
+    한 사람이라도 안 옮겼으면 그대로 둔다 (여러 안에 동시에 찬성할 수도 있으므로).
+    """
+    targets: dict[str, set[str]] = defaultdict(set)
+    for pid, (gid, _) in point_group.items():
+        target = (by_id[pid].target or "").strip()
+        if target and target != EVERYONE and target not in by_id:
+            targets[gid].add(target)
+    agreed = [g for g in groups.values()
+              if g.supporters and not g.opponents and not (g.rep and _DEFER.search(g.rep.text))]
+    for group in [g for g in groups.values() if g.supporters and g.opponents]:
+        moved: dict[str, _Contribution] = {}
+        for other in agreed:
+            if not group.opponents.keys() & other.supporters.keys():
+                continue
+            if not any(similar_target(a, b) for a in targets[group.id] for b in targets[other.id]):
+                continue
+            for name, c in group.supporters.items():
+                later = other.supporters.get(name)
+                if later is not None and later.order > c.order:
+                    moved.setdefault(name, later)
+        if moved.keys() == group.supporters.keys():
+            group.supporters = {}
+            for name, c in moved.items():
+                last = max(c.evidence, key=lambda e: _order_of([e]))
+                group.opponents[name] = _Contribution(name, c.anonymous, None, [last], c.order)
+
+
+def similar_target(a: str, b: str, threshold: float = 0.4) -> bool:
+    """대상 두 개가 같은 대상인지: 한쪽이 다른 쪽을 포함하거나, 글자 두 개씩 겹치는 비율이 threshold 이상."""
+    if a in b or b in a:
+        return True
+    pa = {a[i:i + 2] for i in range(len(a) - 1)} or {a}
+    pb = {b[i:i + 2] for i in range(len(b) - 1)} or {b}
+    return len(pa & pb) / len(pa | pb) >= threshold
 
 
 # ---------------------------------------------------------------- 계산
@@ -243,13 +309,13 @@ def compute_board(
         return labels.get(speaker, speaker) if anonymous else speaker
 
     # 질문이나 요청에 달린 답은 구조화가 answer_to로 알려준다 (target은 주제 텍스트라 ID가 아니다).
-    # 답 포인트는 주장 묶음에 넣지 않는다.
+    # 사실만 답한 포인트는 주장 묶음에 넣지 않는다. 찬성이나 반대를 밝힌 답("B로 갑니다")은 의견이므로 묶음에도 센다.
     answers: dict[str, list[Point]] = defaultdict(list)
     for p in points:
         asked = by_id.get(p.answer_to) if p.answer_to else None
         if asked is not None and asked.type in ASK_TYPES and p.speaker != asked.speaker:
             answers[asked.id].append(p)
-    answer_ids = {a.id for lst in answers.values() for a in lst}
+    answer_ids = {a.id for lst in answers.values() for a in lst if a.stance not in RESPONSE_STANCES}
 
     def is_response(p: Point) -> bool:
         """다른 포인트에 찬성, 반대, 조건부로 답한 포인트."""
@@ -345,6 +411,9 @@ def compute_board(
                 _Contribution(r.speaker, r.anonymous, None, [r.id], _order_of([r.id])),
             )
 
+    # 5. 다른 안으로 합의가 옮겨 간 묶음은 더 이상 갈린 게 아니다.
+    _settle_moved(groups, point_group, by_id)
+
     board = Board(excluded_reactions=excluded)
 
     def person(c: _Contribution) -> Person:
@@ -369,7 +438,7 @@ def compute_board(
             return message_id_of(best)
         return next((c.evidence[0] for c in side.values() if c.evidence), None)
 
-    # 5. 묶음을 칸에 배치
+    # 6. 묶음을 칸에 배치
     for group in groups.values():
         sup, opp = group.supporters, group.opponents
         if not sup and not opp:
@@ -405,7 +474,7 @@ def compute_board(
         else:
             board.new.append(item)
 
-    # 6. 확인 필요와 할 일
+    # 7. 확인 필요와 할 일
     for p in points:
         if p.type == "할 일":
             board.todos.append(
