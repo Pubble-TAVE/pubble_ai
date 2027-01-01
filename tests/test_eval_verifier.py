@@ -1,5 +1,5 @@
 """검증기 평가 스크립트: 정답, 가짜 만들기와 방식별 판정 (모델 없이)."""
-from scripts.eval_verifier import build_items, decide, gold_points, premises
+from scripts.eval_verifier import build_items, decide, gold_points, premise
 
 D = {"id": "dlg_0001", "order": {"members": [{"id": "u1", "name": "지민"}, {"id": "u2", "name": "서연"}]},
      "messages": [
@@ -21,10 +21,11 @@ def test_gold_points_skip_problems_and_use_todo_sentence():
     assert [p["sentence"] for p in g] == ["서연 담당: 링크 공유", "A안 선호"]
 
 
-def test_premises_add_two_previous_messages():
-    base, ctx = premises(D, ["msg_3"])
-    assert [e.message_id for e in base] == ["msg_3"]
-    assert [e.message_id for e in ctx] == ["msg_1", "msg_2", "msg_3"]
+def test_premise_adds_previous_messages():
+    ids = lambda ev, n: [e.message_id for e in premise(D, ev, n)]
+    assert ids(["msg_3"], 0) == ["msg_3"]
+    assert ids(["msg_3"], 1) == ["msg_2", "msg_3"]
+    assert ids(["msg_3"], 5) == ["msg_1", "msg_2", "msg_3"]  # 앞이 모자라면 있는 만큼만
 
 
 def test_build_items_make_fakes_from_same_and_other_dialogs():
@@ -37,9 +38,21 @@ def test_build_items_make_fakes_from_same_and_other_dialogs():
 
 
 def test_decide_by_threshold_and_contradiction_only():
-    r = {"missing_numbers": False, "base": {"entailment": 0.4, "neutral": 0.5, "contradiction": 0.1}}
+    r = {"base": {"entailment": 0.4, "neutral": 0.5, "contradiction": 0.1, "missing_numbers": False}}
     assert not decide(r, "base", "e0.5") and decide(r, "base", "e0.3")
     assert decide(r, "base", "contra")  # 중립이 가장 큼 → 모순만 탈락이면 통과
-    r2 = {"missing_numbers": False, "base": {"entailment": 0.1, "neutral": 0.2, "contradiction": 0.7}}
+    r2 = {"base": {"entailment": 0.1, "neutral": 0.2, "contradiction": 0.7, "missing_numbers": False}}
     assert not decide(r2, "base", "contra")
-    assert not decide({**r, "missing_numbers": True}, "base", "contra")  # 숫자 검사는 모든 방식에 적용
+
+
+def test_numbers_are_checked_in_what_each_method_sees():
+    """앞 메시지까지 보는 방식은 숫자도 앞 메시지에서 찾는다."""
+    good = {"entailment": 0.9, "neutral": 0.1, "contradiction": 0.0}
+    r = {"base": {**good, "missing_numbers": True}, "ctx5": {**good, "missing_numbers": False}}
+    assert not decide(r, "base", "contra") and decide(r, "ctx5", "e0.5")
+
+
+def test_far_messages_are_dropped_first_when_too_long():
+    """길면 근거가 아니라 먼 앞 메시지부터 뺀다."""
+    long = {**D, "messages": [{**D["messages"][0], "text": "가" * 800}, *D["messages"][1:]]}
+    assert [e.message_id for e in premise(long, ["msg_3"], 5)] == ["msg_2", "msg_3"]

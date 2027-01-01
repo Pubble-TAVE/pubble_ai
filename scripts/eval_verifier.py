@@ -9,9 +9,9 @@
 - 가짜 (다른 대화): 다른 대화의 포인트를 붙임. 아예 없는 내용 (쉬운 가짜)
 
 같은 모델 점수로 여러 방식을 한 번에 비교한다.
-- 근거만 / +앞 메시지(근거 중 가장 앞선 메시지 바로 앞 2개를 같이 넣음)
+- 근거만 / +앞 2개 / +앞 5개 (근거 중 가장 앞선 메시지 바로 앞 메시지들을 같이 넣음. 구조화가 보는 앞 메시지가 5개)
 - 함의 기준값(0.3, 0.5, 0.7) 이상이면 통과 / 모순만 탈락(모순 확률이 가장 클 때만 탈락)
-숫자 검사(근거에 없는 숫자면 탈락)는 서비스처럼 모든 방식에 똑같이 적용한다.
+숫자 검사(없는 숫자면 탈락)는 모든 방식에 적용하고, 각 방식이 보는 메시지 안에서 찾는다.
 
 결과: <폴더>/eval_verifier/report.md (방식별 표, 포인트 종류별 통과율, 정답인데 떨어진 예시), scores.jsonl (점수 원본)
 """
@@ -25,7 +25,8 @@ from app.config import Settings
 from app.services.verifier import Evidence, load_scorer, missing_numbers, premise_of
 from app.services.writer import _todo_sentence
 
-CONTEXT_N = 2
+CONTEXTS = {"base": 0, "ctx2": 2, "ctx5": 5}  # 같이 넣는 앞 메시지 수
+MAX_CHARS = 700  # 모델은 512토큰까지만 읽고 뒤(근거)부터 자른다. 넘으면 먼 앞 메시지부터 뺀다
 THRESHOLDS = (0.3, 0.5, 0.7)
 KINDS = ("정답", "가짜 (같은 대화)", "가짜 (다른 대화)")
 
@@ -61,8 +62,8 @@ def gold_points(dialog: dict) -> list[dict]:
     return out
 
 
-def premises(dialog: dict, evidence: list[str]) -> tuple[list[Evidence], list[Evidence]]:
-    """(근거만, 앞 메시지 2개 + 근거)."""
+def premise(dialog: dict, evidence: list[str], before: int) -> list[Evidence]:
+    """근거 메시지 + 그 앞 메시지 before개."""
     names = {m["id"]: m["name"] for m in dialog["order"]["members"]}
     msgs = dialog["messages"]
     pos = {m["id"]: i for i, m in enumerate(msgs)}
@@ -73,8 +74,10 @@ def premises(dialog: dict, evidence: list[str]) -> tuple[list[Evidence], list[Ev
 
     base = [ev(msgs[pos[i]]) for i in evidence]
     first = min(pos[i] for i in evidence)
-    ctx = [ev(m) for m in msgs[max(0, first - CONTEXT_N):first] if m["id"] not in evidence]
-    return base, ctx + base
+    ctx = [ev(m) for m in msgs[max(0, first - before):first]]
+    while ctx and sum(len(e.text) for e in ctx + base) > MAX_CHARS:
+        ctx.pop(0)
+    return ctx + base
 
 
 def build_items(dialogs: list[dict], seed: int) -> list[dict]:
@@ -96,25 +99,27 @@ def build_items(dialogs: list[dict], seed: int) -> list[dict]:
     return items
 
 
-def decide(r: dict, premise: str, rule: str) -> bool:
+def decide(r: dict, prem: str, rule: str) -> bool:
     """통과하면 True. rule: 'e0.5' (함의 ≥ 0.5) 또는 'contra' (모순만 탈락)."""
-    if r["missing_numbers"]:
+    p = r[prem]
+    if p["missing_numbers"]:
         return False
-    p = r[premise]
     if rule == "contra":
         return not (p["contradiction"] > p["neutral"] and p["contradiction"] > p["entailment"])
     return p["entailment"] >= float(rule[1:])
 
 
 METHODS = [(f"근거만, 함의 ≥ {t}", "base", f"e{t}") for t in THRESHOLDS] + \
-          [(f"+앞 메시지, 함의 ≥ {t}", "ctx", f"e{t}") for t in THRESHOLDS] + \
-          [("근거만, 모순만 탈락", "base", "contra"), ("+앞 메시지, 모순만 탈락", "ctx", "contra")]
+          [(f"+앞 2개, 함의 ≥ {t}", "ctx2", f"e{t}") for t in THRESHOLDS] + \
+          [(f"+앞 5개, 함의 ≥ {t}", "ctx5", f"e{t}") for t in THRESHOLDS] + \
+          [("근거만, 모순만 탈락", "base", "contra"), ("+앞 2개, 모순만 탈락", "ctx2", "contra"),
+           ("+앞 5개, 모순만 탈락", "ctx5", "contra")]
 
 
-def rate(rows, premise, rule, want_pass: bool) -> str:
+def rate(rows, prem, rule, want_pass: bool) -> str:
     if not rows:
         return "-"
-    ok = sum(decide(r, premise, rule) == want_pass for r in rows)
+    ok = sum(decide(r, prem, rule) == want_pass for r in rows)
     return f"{ok / len(rows):.1%} ({ok}/{len(rows)})"
 
 
@@ -146,8 +151,8 @@ def report(rows: list[dict], model: str, n_dialogs: int) -> str:
     lines += ["", f"## 지금 방식(근거만, 함의 ≥ 0.5)에서 떨어진 정답 예시 ({len(failed)}개 중 10개)", ""]
     for r in failed[:10]:
         lines.append(f"- [{r['dialog']} {r['mid']} {r['type']}] {r['sentence']} | 함의 {r['base']['entailment']:.2f} "
-                     f"(+앞 메시지 {r['ctx']['entailment']:.2f}), 모순 {r['base']['contradiction']:.2f}"
-                     + (" | 숫자 없음" if r["missing_numbers"] else ""))
+                     f"(+앞 2개 {r['ctx2']['entailment']:.2f}, +앞 5개 {r['ctx5']['entailment']:.2f}), 모순 {r['base']['contradiction']:.2f}"
+                     + (" | 숫자 없음" if r["base"]["missing_numbers"] else ""))
         lines.append(f"  - 근거: {r['premise_text']}")
     return "\n".join(lines)
 
@@ -169,13 +174,14 @@ def main():
 
     rows = []
     for k, it in enumerate(items, 1):
-        base, ctx = premises(it["_dialog"], it["evidence"])
-        rows.append({k2: v for k2, v in it.items() if k2 != "_dialog"} | {
-            "missing_numbers": bool(missing_numbers(it["sentence"], base)),
-            "premise_text": premise_of(base).replace("\n", " / "),
-            "base": score(premise_of(base), it["sentence"]),
-            "ctx": score(premise_of(ctx), it["sentence"]),
-        })
+        row = {k2: v for k2, v in it.items() if k2 != "_dialog"}
+        for name, before in CONTEXTS.items():
+            ev = premise(it["_dialog"], it["evidence"], before)
+            row[name] = {**score(premise_of(ev), it["sentence"]),
+                         "missing_numbers": bool(missing_numbers(it["sentence"], ev))}
+            if name == "base":
+                row["premise_text"] = premise_of(ev).replace("\n", " / ")
+        rows.append(row)
         if k % 200 == 0:
             print(f"{k}/{len(items)}")
 
