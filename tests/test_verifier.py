@@ -100,9 +100,21 @@ async def test_todo_verified_with_previous_messages():
     assert r.points[0].evidence == ["msg_4"]  # 응답의 근거는 그대로
 
 
-async def test_non_todo_point_checks_only_its_evidence():
+async def test_opinion_verified_with_two_previous_messages():
+    """"15장 정도요"만 보면 무엇이 15장인지 모르므로 의견도 앞 메시지 2개를 같이 본다."""
     v = RecordingVerifier()
-    await Writer(structure_llm(), verifier=v).structure(structure_req(recent=[msg("msg_3", "u1", "일정 어때요")]))
+    recent = [msg("msg_1", "u3", "점심 뭐 먹죠"), msg("msg_2", "u1", "발표 자료 몇 장으로 할까요?"),
+              msg("msg_3", "u3", "음 글쎄요")]
+    r = await Writer(structure_llm(point("발표 자료 15장 정도")), verifier=v).structure(
+        structure_req(msg("msg_4", "u2", "15장 정도요"), recent))
+    assert [e.message_id for e in v.calls[0][2]] == ["msg_2", "msg_3", "msg_4"]
+    assert r.points[0].evidence == ["msg_4"]  # 응답의 근거는 그대로
+
+
+async def test_verify_context_zero_checks_only_evidence():
+    v = RecordingVerifier()
+    await Writer(structure_llm(), verifier=v, verify_context=0).structure(
+        structure_req(recent=[msg("msg_3", "u1", "일정 어때요")]))
     assert [e.message_id for e in v.calls[0][2]] == ["msg_4"]
 
 
