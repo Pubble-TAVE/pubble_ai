@@ -5,7 +5,7 @@ from app.schemas.board import BoardRequest, ClusterIn
 from app.schemas.common import Source
 from app.schemas.relate import RelatePoint
 from app.services.board import compute_board
-from app.services.relate import Relater, build_prompt
+from app.services.relate import GUIDE, Relater, build_prompt
 
 
 class FakeLLM:
@@ -117,3 +117,10 @@ async def test_result_feeds_board_as_split():
     board = compute_board(*req.to_domain())
     assert [i.id for i in board.split] == ["c1"]
     assert [p.name for p in board.split[0].opponents] == ["서연"]
+
+
+def test_guide_splits_same_topic_by_option():
+    """주제가 같아도 안이 다르면 다른 묶음, 같은 안은 이유가 달라도 한 묶음."""
+    assert "주제가 같아도 고르는 안이 다르면 다른 묶음" in GUIDE
+    assert "이유나 표현이 달라도 나누지 않는다" in GUIDE
+    assert "긴 글은 접고 요약만" not in GUIDE  # 다른 안을 한 묶음으로 보여주던 예시
