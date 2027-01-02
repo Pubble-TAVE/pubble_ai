@@ -28,8 +28,9 @@ class Settings:
     verify_model: str = os.getenv("VERIFY_MODEL", "deliciouscat/kf-deberta-base-cross-nli")  # 12/5 세 모델 비교로 고름
     verify_threshold: float = float(os.getenv("VERIFY_THRESHOLD", "0.5"))  # 함의 확률 기준값 (임시. 50개로 조정)
     verify_check_numbers: bool = os.getenv("VERIFY_CHECK_NUMBERS", "1") == "1"  # 근거에 없는 숫자면 실패
-    # 할 일 검증에 근거 앞 메시지를 몇 개 같이 넣을지. "넵 할게요"만 근거면 무슨 일인지 안 보여서 (12/8 비교로 정함)
-    verify_todo_context: int = int(os.getenv("VERIFY_TODO_CONTEXT", "2"))
+    # 구조화 포인트와 결론의 할 일을 검증할 때 근거 앞 메시지를 몇 개 같이 넣을지.
+    # "15장 정도요", "넵 할게요"만 근거면 무슨 얘기인지 안 보여서. 시험지 48개로 0, 2, 5개 비교 후 2개로 정함 (2027-01-02)
+    verify_context: int = int(os.getenv("VERIFY_CONTEXT", "2"))
 
 
 def build_clients(s: Settings):

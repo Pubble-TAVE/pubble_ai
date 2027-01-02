@@ -73,9 +73,10 @@ def _board_evidence(board: BoardResponse) -> dict[str, Evidence]:
 
 
 def _context_ids(evidence_ids: list[str], order: list[str], n: int) -> list[str]:
-    """할 일 검증에 같이 넣을 앞 메시지: 근거 중 가장 앞선 메시지 바로 앞 n개 (이미 근거인 것은 뺌).
+    """검증에 같이 넣을 앞 메시지: 근거 중 가장 앞선 메시지 바로 앞 n개 (이미 근거인 것은 뺌).
 
-    "넵 할게요"만 근거면 무슨 일인지 안 보여서 부탁한 메시지를 같이 보게 한다 (12/8 비교: 6개 중 1개 → 6개 통과).
+    "15장 정도요"나 "넵 할게요"만 근거면 무슨 얘기인지 안 보여서 앞 메시지를 같이 보게 한다.
+    시험지 48개 비교 (기준값 0.5, 근거만 → 앞 2개): 맞는 포인트 통과 67.8% → 78.5%, 같은 대화의 가짜 차단 90.6% → 84.2%.
     검증에만 쓰고 응답의 evidence에는 넣지 않는다.
     """
     pos = [order.index(i) for i in evidence_ids if i in order]
@@ -138,7 +139,7 @@ class Writer:
         max_retries: int = 1,
         verify_timeout: float = 10.0,
         conclusion_client: LLMClient | None = None,
-        todo_context: int = 2,
+        verify_context: int = 2,
     ):
         self.primary = primary
         self.fallback = fallback
@@ -146,7 +147,7 @@ class Writer:
         self.verifier = verifier or PassThroughVerifier()
         self.max_retries = max_retries
         self.verify_timeout = verify_timeout
-        self.todo_context = todo_context  # 할 일 검증에 같이 넣을 앞 메시지 수
+        self.verify_context = verify_context  # 포인트와 할 일 검증에 같이 넣을 앞 메시지 수
 
     # ---------- 공통 ----------
     async def _run(self, task: str, prompt: str, post: Callable[[dict], Awaitable[object]], plan=None):
@@ -244,13 +245,12 @@ class Writer:
                 else:
                     owner = None
                 verify_text = _todo_sentence(text, names[owner], p.get("due_text")) if owner else text
-                premise = [valid[i] for i in evidence]
-                if owner:  # 할 일: 앞 메시지를 같이 보고, 담당자는 코드로 한 번 더
-                    premise = [valid[i] for i in _context_ids(evidence, order, self.todo_context)] + premise
-                    if not owner_in_evidence(names[owner], premise):
-                        # 내용은 맞고 담당자만 틀렸을 수 있어서 버리지 않고 맡은 사람이 없는 할 일처럼 요청으로
-                        log.info("담당자 근거 없음 → 요청으로 (structure): %s", text)
-                        kind, owner, due, verify_text = "요청", None, None, text
+                # 앞 메시지를 같이 봄 (검증에만 쓰고 응답의 evidence는 그대로)
+                premise = [valid[i] for i in [*_context_ids(evidence, order, self.verify_context), *evidence]]
+                if owner and not owner_in_evidence(names[owner], premise):  # 할 일: 담당자는 코드로 한 번 더
+                    # 내용은 맞고 담당자만 틀렸을 수 있어서 버리지 않고 맡은 사람이 없는 할 일처럼 요청으로
+                    log.info("담당자 근거 없음 → 요청으로 (structure): %s", text)
+                    kind, owner, due, verify_text = "요청", None, None, text
                 r = await self._verify("structure", verify_text, premise)
                 if not r.passed:
                     log.info("검증 탈락 (structure, score=%.2f, %s): %s", r.score, r.reason, text)
@@ -356,7 +356,7 @@ class Writer:
                 raw = t.get("owner_ids") or ([t["owner_id"]] if t.get("owner_id") else [])
                 owners = [o for o in dict.fromkeys(raw) if o in names]
                 ev = [i for i in t.get("evidence", []) if i in valid]
-                context = _context_ids(ev, order, self.todo_context)  # 할 일: 앞 메시지를 같이 봄
+                context = _context_ids(ev, order, self.verify_context)  # 할 일: 앞 메시지를 같이 봄
                 premise = [valid[i] for i in context + ev]
                 owners = [o for o in owners if owner_in_evidence(names[o], premise)]
                 if not owners:  # 담당자가 없거나 근거에 안 나오면 미결 사항으로 (내용까지 버리지 않음)
